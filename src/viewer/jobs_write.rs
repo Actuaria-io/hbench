@@ -105,6 +105,9 @@ impl App {
         if cfg.datasets.is_empty() && cfg.tasks.is_empty() {
             return Err(err(422, "Specify a dataset, a task, or a local path to run."));
         }
+        if let Some(e) = cfg.datasets.iter().find_map(crate::registry::task_names_error) {
+            return Err(err(422, e));
+        }
         let job_name = cfg.job_name.clone();
         data["job_name"] = json!(job_name);
         let mut runs = self.runs.lock().unwrap();

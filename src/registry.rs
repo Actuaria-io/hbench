@@ -84,10 +84,21 @@ pub fn fnmatch(pat: &str, s: &str) -> bool {
     crate::glob_match(pat, s)
 }
 
+/// Why an include list can't be used: an empty one names no task (leave `task_names` out to run every task).
+pub fn task_names_error(d: &DatasetConfig) -> Option<&'static str> {
+    d.task_names
+        .as_ref()
+        .is_some_and(|i| i.is_empty())
+        .then_some("task_names is empty, so it names no task to run. Name at least one task, or leave task_names out to run every task.")
+}
+
 pub fn filter_names<T>(items: Vec<T>, name: impl Fn(&T) -> String, d: &DatasetConfig) -> Result<Vec<T>> {
+    if let Some(e) = task_names_error(d) {
+        bail!(e);
+    }
     let all: Vec<String> = items.iter().map(&name).collect();
     let mut v = items;
-    if let Some(inc) = d.task_names.as_ref().filter(|i| !i.is_empty()) {
+    if let Some(inc) = &d.task_names {
         v.retain(|t| inc.iter().any(|g| fnmatch(g, &name(t))));
         if v.is_empty() {
             let mut sorted = all.clone();
@@ -359,6 +370,15 @@ mod tests {
             let d = DatasetConfig { task_names: Some(vec![escape(n)]), ..Default::default() };
             assert_eq!(super::filter_names(names.to_vec(), |t| t.to_string(), &d).unwrap(), [n], "{n}");
         }
+    }
+
+    #[test]
+    fn an_empty_include_list_runs_nothing() {
+        let d = DatasetConfig { task_names: Some(vec![]), ..Default::default() };
+        let e = super::filter_names(vec!["a", "b"], |t| t.to_string(), &d).unwrap_err().to_string();
+        assert!(e.contains("task_names is empty"), "{e}");
+        let all = DatasetConfig::default();
+        assert_eq!(super::filter_names(vec!["a", "b"], |t| t.to_string(), &all).unwrap(), ["a", "b"]);
     }
 
     #[test]

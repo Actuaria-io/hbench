@@ -237,12 +237,17 @@ fn open_folder_now(app: &AppHandle, folder: PathBuf, remember: Remember) {
 }
 
 fn pick_folder(app: &AppHandle) {
-    let current = app.state::<AppState>().settings.lock().unwrap().folder.clone();
-    let mut dialog = app.dialog().file().set_title("Open a jobs or tasks folder");
-    if let Some(c) = current {
-        dialog = dialog.set_directory(c);
-    }
-    if let Some(p) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) {
+    // One picker at a time, with a cooldown after each (folder_pick.rs): a page can't reopen it in a loop.
+    let picked = {
+        let Some(_open) = folder_pick::PICKERS.begin() else { return };
+        let current = app.state::<AppState>().settings.lock().unwrap().folder.clone();
+        let mut dialog = app.dialog().file().set_title("Open a jobs or tasks folder");
+        if let Some(c) = current {
+            dialog = dialog.set_directory(c);
+        }
+        dialog.blocking_pick_folder().and_then(|p| p.into_path().ok())
+    };
+    if let Some(p) = picked {
         open_folder(app, p);
     }
 }

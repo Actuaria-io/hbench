@@ -374,8 +374,10 @@ export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>): Obj {
   if (str(d.job.job_name)) cfg.job_name = d.job.job_name.trim();
   if (d.source === "dataset") {
     const ds = d.dataset;
-    // Tasks picked by hand go as exact names, and the patterns wait; otherwise the patterns, if any.
+    // Tasks picked by hand go as exact names, and the patterns wait; otherwise the patterns, if any. No task picked
+    // by hand is nothing to run: no dataset at all (never `task_names: []`, which once meant every task).
     const byHand = picksByHand(ds.picked) ? ds.picked : null;
+    if (byHand && !byHand.length) return cfg;
     cfg.datasets = [
       {
         name: str(ds.name),

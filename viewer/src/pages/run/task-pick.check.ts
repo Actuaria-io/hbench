@@ -41,6 +41,18 @@ const none = toggleAll(null, names);
 check(same(none, []) && allState(none, names) === "none" && selectedLabel(none, names) === "0 of 5 selected", "All unchecked: none");
 check(taskPickError(draft(none)) === "Pick at least one task to run.", "none checked says why Run is off");
 check(draftErrors(draft(none), {}).includes("Pick at least one task to run."), "none checked blocks the run");
+// Never `task_names: []` (which hbench once read as every task, and now refuses): no dataset at all, nothing to run.
+const noneCfg = toConfig(draft(none), {});
+check(noneCfg.datasets.length === 0 && noneCfg.tasks.length === 0, "none checked sends nothing to run");
+check(!JSON.stringify(noneCfg).includes('"task_names":[]'), "none checked never sends task_names: []");
+
+// Names with a comma or a line break (a registry.json set) stay whole: the pick is a list end to end.
+const odd = ["a, b", "c\nd", "e"];
+const oddCfg = toConfig(draft(["a, b", "c\nd"]), {}).datasets[0];
+check(same(oddCfg.task_names, ["a, b", "c\nd"]), "names with commas and line breaks go as they are");
+const oddBack = fromConfig(toConfig(draft(["a, b", "c\nd"]), {}), {});
+check(same(oddBack.dataset.picked, ["a, b", "c\nd"]) && oddBack.dataset.task_names === "", "and load back as they are");
+check(same(prune(["a, b"], odd), ["a, b"]) && same(setPicked(["a, b"], odd, "e", true), ["a, b", "e"]), "and select as they are");
 
 // The tri-state All: mixed or clear → every task; all → none. Checking the last one is "every task" again.
 check(toggleAll(two, names) === null, "a mixed All checks every task");

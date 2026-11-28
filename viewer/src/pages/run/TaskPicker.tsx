@@ -30,15 +30,17 @@ export function TasksSection({ draft, up, entry, nTasks }: { draft: Draft; up: U
     if (next !== ds.picked) up((d) => void (d.dataset.picked = next));
   }, [names, ds.picked, up]);
 
+  const byHand = picksByHand(ds.picked);
   if (!entry) {
-    // A dataset named by hand or in another registry: no task list to show, only the patterns.
+    // A dataset named by hand or in another registry: no task list to show, only the patterns. Tasks picked by hand
+    // (an earlier run's) stay a list of names, never rejoined into pattern text.
     return (
-      <Section title="Tasks to run" summary={patternSummary(ds) || "all"}>
-        <Patterns draft={draft} up={up} />
+      <Section title="Tasks to run" summary={byHand ? `${ds.picked!.length} picked` : patternSummary(ds) || "all"}>
+        {byHand && <PickedNames draft={draft} up={up} />}
+        <Patterns draft={draft} up={up} off={byHand} />
       </Section>
     );
   }
-  const byHand = picksByHand(ds.picked);
   const summary = patternsSet(ds) && !byHand ? patternSummary(ds) : names ? selectedLabel(ds.picked, names) : nTasks !== undefined ? `all ${nTasks}` : "all";
   return (
     <Section title="Tasks to run" summary={summary}>
@@ -164,6 +166,35 @@ function TaskList({ draft, up, names, state, retry }: { draft: Draft; up: Up; na
   );
 }
 
+/** Tasks picked by hand that no task list here can show: their names, and the way back to every task. */
+function PickedNames({ draft, up }: { draft: Draft; up: Up }) {
+  const picked = draft.dataset.picked ?? [];
+  return (
+    <div className="task-pick">
+      <p className="task-pick__note">
+        This run picks {picked.length} task{picked.length === 1 ? "" : "s"} by name.{" "}
+        <button type="button" className="run-linkbtn" onClick={() => up((d) => void (d.dataset.picked = null))}>
+          Run every task instead
+        </button>
+      </p>
+      <ul className="task-pick__list" aria-label="Tasks picked">
+        {picked.map((n) => (
+          <li key={n}>
+            <span className="mono trunc" title={n}>
+              {n}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {taskPickError(draft) && (
+        <p className="task-pick__note is-error" role="alert">
+          {taskPickError(draft)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Patterns({ draft, up, off }: { draft: Draft; up: Up; off?: boolean }) {
   const ds = draft.dataset;
   return (
@@ -184,12 +215,15 @@ const pickFolder = folderPicker(window, () => native("pick-folder"));
 export function DownloadSection({ draft, up, entry }: { draft: Draft; up: Up; entry?: CatalogDataset }) {
   const ds = draft.dataset;
   const [picking, setPicking] = useState(false);
+  const [pickError, setPickError] = useState<string>();
   const canBrowse = canPickFolder(window);
   const browse = async () => {
     setPicking(true);
+    setPickError(undefined);
     try {
-      const path = await pickFolder();
+      const { path, error } = await pickFolder();
       if (path) up((d) => void (d.dataset.download_dir = path));
+      setPickError(error);
     } finally {
       setPicking(false);
     }
@@ -211,7 +245,11 @@ export function DownloadSection({ draft, up, entry }: { draft: Draft; up: Up; en
           placeholder="Default cache"
           mono
           help={
-            ds.download_dir.trim() ? (
+            pickError ? (
+              <span className="run-pick-error" role="alert">
+                {pickError}
+              </span>
+            ) : ds.download_dir.trim() ? (
               <>
                 The test set downloads here.{" "}
                 <button type="button" className="run-linkbtn" onClick={() => up((d) => void (d.dataset.download_dir = ""))}>

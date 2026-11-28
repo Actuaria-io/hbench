@@ -5,7 +5,7 @@
 
 declare global {
   interface Window {
-    __ACTUARIA_FOLDER__?: { path: string | null };
+    __ACTUARIA_FOLDER__?: { path: string | null; error?: string };
   }
 }
 
@@ -14,22 +14,27 @@ type Win = Pick<Window, "__ACTUARIA_DESKTOP__" | "__ACTUARIA_FOLDER__" | "addEve
 /** Whether this page runs in the desktop app, which has a folder picker. The preview doesn't. */
 export const canPickFolder = (win: Partial<Win>) => !!win.__ACTUARIA_DESKTOP__;
 
+/** The folder chosen; neither when the user closed the picker; `error` when the app can't use the folder picked. */
+export interface Picked {
+  path: string | null;
+  error?: string;
+}
+
 /**
  * The picker for `win`; `ask` sends the app the request (`native("pick-folder")`). One request at a time: asking
- * again while the picker is open gets the same answer. Resolves to the folder chosen, or null when the user closed
- * the picker.
+ * again while the picker is open gets the same answer.
  */
-export function folderPicker(win: Win, ask: () => void): () => Promise<string | null> {
-  let pending: Promise<string | null> | null = null;
+export function folderPicker(win: Win, ask: () => void): () => Promise<Picked> {
+  let pending: Promise<Picked> | null = null;
   return () => {
-    if (!canPickFolder(win)) return Promise.resolve(null);
+    if (!canPickFolder(win)) return Promise.resolve({ path: null });
     if (pending) return pending;
     pending = new Promise((resolve) => {
       const answered = () => {
         win.removeEventListener("actuaria:folder", answered);
-        const path = win.__ACTUARIA_FOLDER__?.path;
+        const a = win.__ACTUARIA_FOLDER__;
         pending = null;
-        resolve(typeof path === "string" && path ? path : null);
+        resolve({ path: typeof a?.path === "string" && a.path ? a.path : null, ...(typeof a?.error === "string" ? { error: a.error } : {}) });
       };
       win.addEventListener("actuaria:folder", answered);
       ask();

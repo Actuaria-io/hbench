@@ -574,3 +574,6 @@
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+.run-pick-error {
+  color: var(--color-bad);
+}

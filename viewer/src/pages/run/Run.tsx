@@ -19,7 +19,7 @@ import { useDetails } from "./details";
 import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
 import { NEW_SERVER, ServerPanel } from "./server";
 import { DownloadSection, TasksSection } from "./TaskPicker";
-import { globEscape, picksByHand } from "./task-pick";
+import { picksByHand } from "./task-pick";
 import { openedNotice, pickFromLink, resolve, settle, useRunRequest } from "../../desktop/run-link";
 
 type History = { job_name: string; config: Obj }[];
@@ -76,16 +76,6 @@ export default function Run() {
   useEffect(() => {
     if (entry && !draft.dataset.version.trim()) up((d) => void (d.dataset.version = entry.version));
   }, [entry, draft.dataset.version, up]);
-  // Tasks picked by hand need the catalogue's task list; a dataset outside it gets them back as include patterns.
-  const settled = !!(catalog.data || catalog.error);
-  useEffect(() => {
-    const p = draft.dataset.picked;
-    if (!settled || entry || !picksByHand(p)) return;
-    up((d) => {
-      d.dataset.task_names = p.map(globEscape).join(", ");
-      d.dataset.picked = null;
-    });
-  }, [settled, entry, draft.dataset.picked, up]);
 
   // A run link from the Marketplace (desktop app): pick its test set once the catalogue is here, show it in its
   // domain's list, and say where it came from. Nothing starts: the user still presses Run.
