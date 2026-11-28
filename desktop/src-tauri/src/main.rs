@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod confirm;
+mod folder_pick;
 mod install;
 mod run_link;
 mod server;
@@ -297,6 +298,8 @@ fn page_action(app: AppHandle, url: Url) {
             "server-log" => {
                 let _ = app.opener().open_path(log_path(&app).to_string_lossy(), None::<&str>);
             }
+            // Takes no parameters: the page gets back only the folder the user chose.
+            "pick-folder" => folder_pick::action(&app),
             "update" => update::action(&app, param("do").as_deref().unwrap_or_default()),
             "run-link" => run_link::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce")),
             "install" => install::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce"), param("target")),

@@ -348,6 +348,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// New run's task checkboxes send exact names as include globs, with `*`, `?` and `[` each put in a class of
+    /// its own (viewer/src/pages/run/task-pick.ts, `globEscape`): each matches its own task and no other.
+    #[test]
+    fn an_escaped_task_name_matches_only_itself() {
+        let names = ["a*b", "a-b", "x[1]", "x1", "q?", "qq", "[!x]", "y"];
+        let escape =
+            |n: &str| n.chars().map(|c| if matches!(c, '*' | '?' | '[') { format!("[{c}]") } else { c.to_string() }).collect::<String>();
+        for n in names {
+            let d = DatasetConfig { task_names: Some(vec![escape(n)]), ..Default::default() };
+            assert_eq!(super::filter_names(names.to_vec(), |t| t.to_string(), &d).unwrap(), [n], "{n}");
+        }
+    }
+
     #[test]
     fn failed_fetch_leaves_no_cache() {
         let root = std::env::temp_dir().join(format!("hbench-reg-{}", uuid::Uuid::new_v4()));

@@ -1,7 +1,8 @@
 //! The launcher's dataset catalog: the default registry's datasets, each filed under a domain. The list comes from
 //! the registry's dataset index alone, so it answers in one round of requests; each dataset's details (task count,
 //! description, licence, creator) come with it when the index or the blob cache has them, else from
-//! `/api/run/catalog/details`, which the launcher asks for the datasets it shows.
+//! `/api/run/catalog/details`, which the launcher asks for the datasets it shows. The task names of the dataset the
+//! launcher has picked come from `/api/run/catalog/tasks`, so New run can list them with a checkbox each.
 
 use super::*;
 use crate::oci::Indexed;
@@ -79,6 +80,21 @@ fn details(d: &Dataset) -> Value {
         "upstream_url": upstream.map(|u| u.url.as_str()),
         "creator": upstream.and_then(|u| u.creator.as_deref()),
     })
+}
+
+/// A dataset's task names, in the dataset's order (the order `n_tasks` cuts).
+fn task_names(d: &Dataset) -> Vec<&str> {
+    d.layers.iter().map(|l| l.name.as_str()).collect()
+}
+
+/// The entry for `name` at `version`, else at its newest version.
+fn entry_at<'a>(entries: &'a [IndexEntry], name: &str, version: Option<&str>) -> Option<&'a IndexEntry> {
+    let latest = newest(entries);
+    let versions = latest.get(name)?;
+    match version.filter(|v| !v.is_empty()) {
+        Some(v) => versions.iter().find(|e| e.version == v).copied(),
+        None => versions.last().copied(),
+    }
 }
 
 /// [`details`] from the index entry alone, when it carries a task count and a description.
@@ -229,6 +245,23 @@ impl App {
         }
         ok_json(json!({"details": found, "errors": errors}))
     }
+
+    /// `GET /api/run/catalog/tasks?name=…[&version=…]`: the task names of one dataset version (the newest when
+    /// none is given), from the blob cache when the details already opened it, else opened now.
+    pub(super) fn catalog_tasks(&self, name: &str, version: Option<&str>) -> Res {
+        let (registry, entries) = self.index_entries(false)?;
+        let Some(e) = entry_at(&entries, name, version) else {
+            let at = version.map(|v| format!("@{v}")).unwrap_or_default();
+            return Err(err(404, format!("{registry}'s index doesn't list {name}{at}.")));
+        };
+        let index = Indexed::with_entries(&registry, vec![]).map_err(|x| err(502, format!("{x:#}")))?;
+        let d = match index.cached(e) {
+            Some(d) => d,
+            None => block_on(DETAILS_TIMEOUT, &format!("Opening {name}@{}", e.version), index.open(e))?
+                .map_err(|x| err(502, format!("{x:#}")))?,
+        };
+        ok_json(json!({"name": e.name, "version": e.version, "tasks": task_names(&d)}))
+    }
 }
 
 #[cfg(test)]
@@ -297,6 +330,17 @@ mod tests {
         // With every dataset claimed there is no Other tile.
         let c = catalog("oci://r/ns", &listed[..5], |_| None);
         assert!(c["domains"].as_array().unwrap().iter().all(|d| d["id"] != OTHER));
+    }
+
+    #[test]
+    fn task_names_come_in_the_datasets_order_at_the_version_asked_for() {
+        let entries = vec![entry("fmla-leave", "1.0"), entry("fmla-leave", "1.10"), entry("fmla-leave", "1.2")];
+        assert_eq!(entry_at(&entries, "fmla-leave", None).map(|e| e.version.as_str()), Some("1.10"));
+        assert_eq!(entry_at(&entries, "fmla-leave", Some("")).map(|e| e.version.as_str()), Some("1.10"));
+        assert_eq!(entry_at(&entries, "fmla-leave", Some("1.2")).map(|e| e.version.as_str()), Some("1.2"));
+        assert!(entry_at(&entries, "fmla-leave", Some("9.9")).is_none());
+        assert!(entry_at(&entries, "flsa-overtime", None).is_none());
+        assert_eq!(task_names(&dataset("fmla-leave", "1.0", 3)), ["t0", "t1", "t2"]);
     }
 
     #[test]
