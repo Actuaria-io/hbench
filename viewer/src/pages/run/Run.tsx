@@ -630,11 +630,16 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
           <Num label="Longest time limit (s)" value={agent.max_timeout_sec} onChange={(v) => set({ max_timeout_sec: v })} placeholder="no cap" min={0} step="any" error={numError(agent.max_timeout_sec, { min: 0 })} help="A task's time limit is cut to this." />
         </div>
         <div className="run-row run-row--browse">
-          <Text label="Skills" value={agent.skills} onChange={(v) => set({ skills: v })} placeholder="/path/to/skills/review, /path/to/skills/tests" mono help={pickMsg ?? "Skill folders on this machine, separated by commas. Browse adds one."} />
+          <Text label="Skills" value={agent.skills} onChange={(v) => set({ skills: v })} placeholder="/path/to/skills/review, /path/to/skills/tests" mono help="Skill folders on this machine, separated by commas. Browse adds one." />
           <button type="button" className="btn run-browse" onClick={addSkill} disabled={picking} data-state={picking ? "loading" : undefined}>
             {picking ? <Spinner label="Waiting for the folder picker" /> : <Icon.Folder size={14} />} Browse…
           </button>
         </div>
+        {pickMsg && (
+          <p className="field__help is-error run-note-tight" role="alert">
+            {pickMsg}
+          </p>
+        )}
         <Text label="Extra allowed hosts" value={agent.extra_allowed_hosts} onChange={(v) => set({ extra_allowed_hosts: v })} placeholder="api.example.com, *.pypi.org" mono error={hostsError(agent.extra_allowed_hosts)} help="Hosts this agent may reach besides the task's, separated by commas." />
         {offerCustom && <KvRows label="Custom options" rows={agent.custom} onChange={(custom) => set({ custom })} keyPlaceholder="option" valuePlaceholder='value or JSON, e.g. 3 or {"a":1}' />}
         <KvRows label="Environment variables" rows={agent.env} onChange={(env) => set({ env })} valuePlaceholder="value or ${HOST_VAR}" keyError={envKeyError} help="Secrets are written to config.json as ${KEY} templates or redacted." />
@@ -646,7 +651,7 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
 // ---------------------------------------------------------------- environment
 
 const CLEANUP: { value: Cleanup; label: string; help: string }[] = [
-  { value: "remove", label: "Remove its containers, images and volumes", help: "Frees the most disk space." },
+  { value: "remove", label: "Remove its containers, built images and volumes", help: "Frees the most disk space." },
   { value: "keep-images", label: "Remove its containers, keep the images", help: "The next run of the same task starts faster." },
   { value: "keep", label: "Stop its containers and keep them", help: "To look inside with docker afterwards; they use disk until you remove them." },
 ];
@@ -679,8 +684,8 @@ function EnvSection({ draft, up, opts }: { draft: Draft; up: Up; opts: RunOption
       />
       <div className="run-row run-row--4">
         <Num label="CPUs" value={e.override_cpus} onChange={(v) => up((d) => void (d.env.override_cpus = v))} placeholder="the task's" min={1} step="1" error={numError(e.override_cpus, { int: true, min: 1 })} />
-        <Num label="Memory (MB)" value={e.override_memory_mb} onChange={(v) => up((d) => void (d.env.override_memory_mb = v))} placeholder="the task's" min={1} step="256" error={numError(e.override_memory_mb, { int: true, min: 1 })} />
-        <Num label="Storage (MB)" value={e.override_storage_mb} onChange={(v) => up((d) => void (d.env.override_storage_mb = v))} placeholder="the task's" min={1} step="256" error={numError(e.override_storage_mb, { int: true, min: 1 })} help={UNREAD} />
+        <Num label="Memory (MB)" value={e.override_memory_mb} onChange={(v) => up((d) => void (d.env.override_memory_mb = v))} placeholder="the task's" min={256} step="256" error={numError(e.override_memory_mb, { int: true, min: 256 })} />
+        <Num label="Storage (MB)" value={e.override_storage_mb} onChange={(v) => up((d) => void (d.env.override_storage_mb = v))} placeholder="the task's" min={256} step="256" error={numError(e.override_storage_mb, { int: true, min: 256 })} help={UNREAD} />
         <Num label="GPUs" value={e.override_gpus} onChange={(v) => up((d) => void (d.env.override_gpus = v))} placeholder="the task's" min={0} step="1" error={numError(e.override_gpus, { int: true, min: 0 })} />
       </div>
       <div className="run-row">
@@ -737,6 +742,7 @@ function JobSection({ draft, up, opts, jobNameServerError }: { draft: Draft; up:
           <Num label="Longest wait (s)" value={r.max_wait_sec} onChange={(x) => up((d) => void (d.retry.max_wait_sec = x))} min={0} step="any" error={numError(r.max_wait_sec, { min: 0 })} />
         </div>
         <RetryPicker
+          off={!(Number(r.max_retries) > 0)}
           kinds={opts.error_kinds}
           include={r.include_exceptions}
           exclude={r.exclude_exceptions}

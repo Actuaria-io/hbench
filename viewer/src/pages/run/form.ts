@@ -1,6 +1,6 @@
 // The launcher's draft (all strings, as typed) and its conversion to/from hbench's JobConfig JSON (src/config.rs).
 import type { KwargSpec, Obj } from "../../lib/types";
-import { boundsError, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, modelError } from "./pick";
+import { boundsError, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, modelError, takesModel } from "./pick";
 
 export type Source = "dataset" | "path" | "git";
 export interface KV {
@@ -244,7 +244,7 @@ export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): strin
     for (const s of specs[a.name] ?? []) errs.push(kwargError(s, a.kwargs[s.key]));
     errs.push(numError(a.n_concurrent, { int: true, min: 1 }));
     if (Number(a.n_concurrent) > Number(d.job.n_concurrent_trials || 4)) errs.push(`${a.name}: trials at a time can't be more than the run's ${d.job.n_concurrent_trials || 4}.`);
-    if (!a.server) errs.push(modelError(a.model));
+    if (!a.server && takesModel(a.name)) errs.push(modelError(a.model));
     errs.push(hostsError(a.extra_allowed_hosts), ...a.env.map((x) => envKeyError(x.k)));
   }
   return errs.filter((e): e is string => !!e);

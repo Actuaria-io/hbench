@@ -481,7 +481,7 @@
   cursor: pointer;
 }
 .run-choice__opt input {
-  margin-top: 3px;
+  margin-top: var(--space-3xs);
 }
 .run-choice__help {
   display: block;

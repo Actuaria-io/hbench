@@ -104,6 +104,7 @@ export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: numbe
 
 export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; open: boolean; onClose: () => void; onDone: () => void }) {
   const opts = useApi<RunOptions>(open ? "/api/run/options" : null);
+  const models = useApi<{ models: string[] }>(open ? "/api/run/models" : null);
   const [agent, setAgent] = useState("codex");
   const [model, setModel] = useState("");
   const [env, setEnv] = useState("docker");
@@ -166,7 +167,7 @@ export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; ope
           </select>
         </div>
         <div className="analyze-form__wide">
-          <ModelPicker value={model} onChange={setModel} providers={opts.data?.providers ?? []} suggested={opts.data?.suggested_models[agent]} loading={!opts.data && !opts.error} disabled={busy} help="Agent's default: the model the agent picks itself." />
+          <ModelPicker value={model} onChange={setModel} providers={opts.data?.providers ?? []} suggested={opts.data?.suggested_models[agent]} suggestions={models.data?.models} loading={!opts.data && !opts.error} disabled={busy} help="Agent's default: the model the agent picks itself." />
         </div>
         <div className="field">
           <label htmlFor="an-n">Concurrent analyses</label>

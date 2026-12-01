@@ -4,7 +4,9 @@
 import { useEffect, useId, useRef } from "react";
 import { ERROR_LABELS, errorGroups, retryLists, retryPicks, retryable } from "./pick";
 
-export function RetryPicker({ kinds: all, include, exclude, onChange }: { kinds: string[]; include: string; exclude: string; onChange: (lists: { include: string; exclude: string }) => void }) {
+const NOTHING = "To retry nothing, set Max retries to 0";
+
+export function RetryPicker({ off, kinds: all, include, exclude, onChange }: { off?: boolean; kinds: string[]; include: string; exclude: string; onChange: (lists: { include: string; exclude: string }) => void }) {
   const kinds = retryable(all);
   const { retried, others } = retryPicks(include, exclude, kinds);
   const set = (next: string[], nextOthers = others) => onChange(retryLists(next, nextOthers, kinds, include, exclude));
@@ -16,17 +18,24 @@ export function RetryPicker({ kinds: all, include, exclude, onChange }: { kinds:
   useEffect(() => {
     if (allBox.current) allBox.current.indeterminate = retried.length > 0 && !allOn;
   });
+  if (off)
+    return (
+      <div className="run-picklist">
+        <span className="field__label">Retry a trial that fails with</span>
+        <span className="field__help">Set Max retries above 0 to choose which errors are retried.</span>
+      </div>
+    );
   return (
     <fieldset className="run-picklist" aria-describedby={`${id}-help`}>
       <legend className="field__label">Retry a trial that fails with</legend>
       <div className="run-picklist__top">
         <label className="check">
-          <input ref={allBox} type="checkbox" checked={allOn} disabled={allOn && !others} onChange={() => set(allOn ? [] : kinds)} />
+          <input ref={allBox} type="checkbox" checked={allOn} disabled={allOn && !others} title={allOn && !others ? NOTHING : undefined} onChange={() => set(allOn ? [] : kinds)} />
           All listed errors
         </label>
         <label className="check">
-          <input type="checkbox" checked={others} disabled={others && retried.length === 0} onChange={() => set(retried, !others)} />
-          Errors not listed here
+          <input type="checkbox" checked={others} disabled={others && retried.length === 0} title={others && retried.length === 0 ? NOTHING : undefined} onChange={() => set(retried, !others)} />
+          Errors not listed here <span className="faint run-picklist__code">(errors from older hbench versions or other tools)</span>
         </label>
         <span className="muted run-picklist__count">
           {retried.length} of {kinds.length} retried
@@ -40,7 +49,7 @@ export function RetryPicker({ kinds: all, include, exclude, onChange }: { kinds:
               const on = retried.includes(k);
               return (
                 <label key={k} className="check" title={k}>
-                  <input type="checkbox" checked={on} disabled={on && lastOne} onChange={() => set(on ? retried.filter((x) => x !== k) : [...retried, k])} />
+                  <input type="checkbox" checked={on} disabled={on && lastOne} title={on && lastOne ? NOTHING : undefined} onChange={() => set(on ? retried.filter((x) => x !== k) : [...retried, k])} />
                   <span>
                     {ERROR_LABELS[k]?.[1] ?? k} <span className="mono faint run-picklist__code">{k}</span>
                   </span>
