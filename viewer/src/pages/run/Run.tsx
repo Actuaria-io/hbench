@@ -15,6 +15,7 @@ import type { Catalog, CatalogDataset, KwargSpec, Obj, RunOptions, RunStatus } f
 import { useCommands, useTitle, type Command } from "../../shell";
 import { Area, Check, Choice, KvRows, KwargField, Num, Section, Select, ShowAllErrors, Text } from "./fields";
 import { ModelPicker } from "./ModelPicker";
+import { Picker } from "../../ui/Combobox";
 import { RetryPicker } from "./RetryPicker";
 import { cleanupOf, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
 import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./catalog";
@@ -433,13 +434,7 @@ function DatasetSummary({ entry, version, onVersion }: { entry: CatalogDataset; 
         <Icon.Layers size={15} />
         <strong className="mono ink run-ds__name">{entry.name}</strong>
         {versions.length > 1 ? (
-          <select className="select run-ds__version" aria-label="Version" value={version} onChange={(e) => onVersion(e.target.value)}>
-            {versions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
+          <Picker className="run-ds__version" aria-label="Version" value={version} onChange={onVersion} options={versions.map((v) => ({ value: v, label: v }))} />
         ) : (
           <span className="chip">{version || entry.version}</span>
         )}

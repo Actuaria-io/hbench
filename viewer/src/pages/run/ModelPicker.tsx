@@ -3,8 +3,18 @@
 import { useId, useState, type ReactNode } from "react";
 import { Field, Text } from "./fields";
 import { isTypedModel, modelError, type Provider } from "./pick";
+import { Picker, type Opt } from "../../ui/Combobox";
 
 const OTHER = "\u0000other";
+
+/** The agent's default, each provider's models under its name (the suggested one marked), then "Other model…". */
+export function modelOptions(providers: Provider[], suggested?: string, loading?: boolean): Opt[] {
+  return [
+    { value: "", label: loading ? "Loading models…" : "Agent's default model" },
+    ...providers.flatMap((pr) => pr.models.map((m) => ({ value: `${pr.id}/${m}`, label: `${pr.id}/${m}${`${pr.id}/${m}` === suggested ? " (suggested)" : ""}`, group: pr.id }))),
+    { value: OTHER, label: "Other model…" },
+  ];
+}
 
 export function ModelPicker({
   value,
@@ -38,33 +48,22 @@ export function ModelPicker({
     <div className="run-model">
       <Field label={label} help={help}>
         {(p) => (
-          <select
+          <Picker
             {...p}
-            className="select input--mono"
+            mono
             value={other ? OTHER : value.trim()}
             disabled={disabled || loading}
-            onChange={(e) => {
-              const v = e.target.value;
+            options={modelOptions(providers, suggested, loading)}
+            onChange={(v) => {
               setTyping(v === OTHER);
               if (v !== OTHER) onChange(v);
             }}
-          >
-            <option value="">{loading ? "Loading models…" : "Agent's default model"}</option>
-            {providers.map((pr) => (
-              <optgroup key={pr.id} label={pr.id}>
-                {pr.models.map((m) => {
-                  const id = `${pr.id}/${m}`;
-                  return (
-                    <option key={id} value={id}>
-                      {id}
-                      {id === suggested ? " (suggested)" : ""}
-                    </option>
-                  );
-                })}
-              </optgroup>
-            ))}
-            <option value={OTHER}>Other model…</option>
-          </select>
+            // Typed text that fits no model is used as the model's name ("Use '…'").
+            custom={(typed) => {
+              setTyping(true);
+              onChange(typed);
+            }}
+          />
         )}
       </Field>
       {other && (

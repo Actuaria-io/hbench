@@ -1,6 +1,7 @@
 // Form controls for the launcher: label above, helper below (reserved height), error replaces helper after blur.
 import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
 import * as Icon from "../../ui/icons";
+import { Picker } from "../../ui/Combobox";
 import type { KwargSpec } from "../../lib/types";
 import { kwargError, type KV } from "./form";
 
@@ -69,18 +70,7 @@ export function Area({ label, help, error, value, onChange, placeholder, rows = 
 export function Select({ label, help, value, onChange, options }: { label: ReactNode; help?: ReactNode; value: string; onChange: (v: string) => void; options: (string | { value: string; label: string })[] }) {
   return (
     <Field label={label} help={help}>
-      {(p) => (
-        <select {...p} className="select" value={value} onChange={(e) => onChange(e.target.value)}>
-          {options.map((o) => {
-            const { value: v, label: l } = typeof o === "string" ? { value: o, label: o } : o;
-            return (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            );
-          })}
-        </select>
-      )}
+      {(p) => <Picker {...p} value={value} onChange={onChange} options={options.map((o) => (typeof o === "string" ? { value: o, label: o } : o))} />}
     </Field>
   );
 }
@@ -177,14 +167,7 @@ export function KwargField({ spec, value, onChange }: { spec: KwargSpec; value: 
     return (
       <Field label={label} help={help} required={spec.required} error={error}>
         {(p) => (
-          <select {...p} className="select" value={value} onChange={(e) => onChange(e.target.value)}>
-            <option value="">{def != null ? `default (${def})` : "default"}</option>
-            {choices.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <Picker {...p} value={value} onChange={onChange} options={[{ value: "", label: def != null ? `default (${def})` : "default" }, ...choices.map((c) => ({ value: c, label: c }))]} />
         )}
       </Field>
     );

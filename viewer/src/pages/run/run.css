@@ -541,3 +541,13 @@
 .run-note-tight {
   margin: calc(var(--space-xs) * -1) 0 var(--space-sm);
 }
+/* The version picker as a searchable list (more than ten versions). */
+.combo.run-ds__version {
+  height: auto;
+  padding: 0;
+  width: 9rem;
+}
+.combo.run-ds__version .combo__input {
+  height: 24px;
+  font: 500 var(--text-xs) / 1 var(--font-mono);
+}

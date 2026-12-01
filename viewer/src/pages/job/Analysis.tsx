@@ -9,6 +9,7 @@ import { Empty, ErrorBox, SkeletonRows } from "../../ui/kit";
 import { Dialog, useToast } from "../../ui/overlay";
 import { trialHref } from "./util";
 import { ModelPicker } from "../run/ModelPicker";
+import { Picker } from "../../ui/Combobox";
 
 interface Check {
   outcome: "pass" | "fail" | "not_applicable" | string;
@@ -152,11 +153,7 @@ export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; ope
       <div className="analyze-form">
         <div className="field">
           <label htmlFor="an-agent">Agent</label>
-          <select id="an-agent" className="select" value={agent} onChange={(e) => setAgent(e.target.value)} disabled={busy}>
-            {(opts.data?.agents ?? [agent]).map((a) => (
-              <option key={a}>{a}</option>
-            ))}
-          </select>
+          <Picker id="an-agent" value={agent} onChange={setAgent} disabled={busy} options={(opts.data?.agents ?? [agent]).map((a) => ({ value: a, label: a }))} />
         </div>
         <div className="field">
           <label htmlFor="an-env">Environment</label>
