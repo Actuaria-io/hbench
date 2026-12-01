@@ -193,8 +193,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Our own Mac (local-mac) for pushes and the repository's own pull requests; a fork's pull request
+          # never runs on it (this repository is public) and gets GitHub's macOS runner instead.
           - name: macOS
-            runner: macos-15
+            runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'local-mac' || 'macos-15' }}
             bundles: app
           # The oldest Ubuntu the release supports: its glibc and WebKitGTK are the app's minimum.
           - name: Linux
@@ -203,7 +205,7 @@ jobs:
           - name: Windows
             runner: windows-2025
             bundles: nsis
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'local-mac' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     defaults:
       run:
         # Windows runners default to PowerShell.
