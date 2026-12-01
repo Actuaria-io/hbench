@@ -175,11 +175,12 @@ jobs:
         run: npm ci
       - name: Type-check and build bundle
         run: npm run build
-      - name: Run the desktop link checks
+      - name: Run the desktop link and New run checks
         run: |
-          for check in install-view run-link; do
-            npx --no-install rolldown "src/desktop/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$check.check.mjs"
-            node "$RUNNER_TEMP/$check.check.mjs"
+          for check in desktop/install-view desktop/run-link pages/run/pick; do
+            name="$(basename "$check")"
+            npx --no-install rolldown "src/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$name.check.mjs"
+            node "$RUNNER_TEMP/$name.check.mjs"
           done
       - name: Verify committed bundle is up to date
         run: |

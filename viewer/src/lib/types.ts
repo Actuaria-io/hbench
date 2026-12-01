@@ -303,6 +303,9 @@ export interface KwargSpec {
   description?: string;
   choices?: Json[];
   required?: boolean;
+  /** Bounds of a number option, when its schema declares them. */
+  minimum?: number;
+  maximum?: number;
 }
 
 export interface RunOptions {
@@ -310,6 +313,12 @@ export interface RunOptions {
   agent_kwargs: Record<string, KwargSpec[]>;
   environments: string[];
   resource_modes: string[];
+  /** The model pick list: providers with their usual models (the `hbench run` wizard's). */
+  providers: { id: string; models: string[] }[];
+  /** The model suggested for an agent, as `provider/model`. */
+  suggested_models: Record<string, string>;
+  /** Every error name a trial can fail with (the retry lists match these). */
+  error_kinds: string[];
   defaults: Obj;
   jobs_dir: string;
 }

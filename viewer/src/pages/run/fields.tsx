@@ -1,5 +1,5 @@
 // Form controls for the launcher: label above, helper below (reserved height), error replaces helper after blur.
-import { createContext, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
 import * as Icon from "../../ui/icons";
 import type { KwargSpec } from "../../lib/types";
 import { kwargError, type KV } from "./form";
@@ -54,7 +54,7 @@ export function Text({ label, help, error, required, value, onChange, mono, ...r
   );
 }
 
-export function Num(props: { label: ReactNode; help?: ReactNode; error?: string; value: string; onChange: (v: string) => void; placeholder?: string; step?: string; min?: number }) {
+export function Num(props: { label: ReactNode; help?: ReactNode; error?: string; value: string; onChange: (v: string) => void; placeholder?: string; step?: string; min?: number; max?: number }) {
   return <Text {...props} type="number" inputMode="decimal" mono />;
 }
 
@@ -111,21 +111,51 @@ export function Section({ title, summary, open, children }: { title: string; sum
   );
 }
 
-/** Editable KEY / value rows (env vars, custom kwargs). */
-export function KvRows({ label, rows, onChange, keyPlaceholder = "KEY", valuePlaceholder = "value", help }: { label: string; rows: KV[]; onChange: (rows: KV[]) => void; keyPlaceholder?: string; valuePlaceholder?: string; help?: ReactNode }) {
+/** One choice of a few, as radio buttons with a line of help each. */
+export function Choice<T extends string>({ label, value, onChange, options }: { label: ReactNode; value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; help?: ReactNode }[] }) {
+  const name = useId();
+  return (
+    <fieldset className="run-choice">
+      <legend className="field__label">{label}</legend>
+      {options.map((o) => (
+        <label key={o.value} className="run-choice__opt">
+          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
+          <span>
+            {o.label}
+            {o.help && <span className="field__help run-choice__help">{o.help}</span>}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Editable KEY / value rows (env vars, custom kwargs). `keyError` checks each key as typed. */
+export function KvRows({ label, rows, onChange, keyPlaceholder = "KEY", valuePlaceholder = "value", help, keyError }: { label: string; rows: KV[]; onChange: (rows: KV[]) => void; keyPlaceholder?: string; valuePlaceholder?: string; help?: ReactNode; keyError?: (k: string) => string | undefined }) {
   const set = (i: number, patch: Partial<KV>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const id = useId();
   return (
     <div className="field run-kv">
       <span className="field__label">{label}</span>
-      {rows.map((r, i) => (
-        <div key={i} className="run-kv__row">
-          <input className="input input--mono" aria-label={`${label} key ${i + 1}`} placeholder={keyPlaceholder} value={r.k} onChange={(e) => set(i, { k: e.target.value })} />
-          <input className="input input--mono" aria-label={`${label} value ${i + 1}`} placeholder={valuePlaceholder} value={r.v} onChange={(e) => set(i, { v: e.target.value })} />
-          <button type="button" className="btn btn--ghost btn--icon" aria-label={`Remove ${r.k || "row"}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
-            <Icon.Close size={13} />
-          </button>
-        </div>
-      ))}
+      {rows.map((r, i) => {
+        const bad = keyError?.(r.k);
+        return (
+          <Fragment key={i}>
+            <div className="run-kv__row">
+              <input className="input input--mono" aria-label={`${label} key ${i + 1}`} aria-invalid={bad ? true : undefined} aria-describedby={bad ? `${id}-${i}` : undefined} placeholder={keyPlaceholder} value={r.k} onChange={(e) => set(i, { k: e.target.value })} />
+              <input className="input input--mono" aria-label={`${label} value ${i + 1}`} placeholder={valuePlaceholder} value={r.v} onChange={(e) => set(i, { v: e.target.value })} />
+              <button type="button" className="btn btn--ghost btn--icon" aria-label={`Remove ${r.k || "row"}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                <Icon.Close size={13} />
+              </button>
+            </div>
+            {bad && (
+              <span id={`${id}-${i}`} className="field__help is-error">
+                {r.k.trim()}: {bad}
+              </span>
+            )}
+          </Fragment>
+        );
+      })}
       <div>
         <button type="button" className="btn btn--sm" onClick={() => onChange([...rows, { k: "", v: "" }])}>
           <Icon.Plus size={12} /> Add {label.toLowerCase().replace(/s$/, "")}
@@ -172,7 +202,7 @@ export function KwargField({ spec, value, onChange }: { spec: KwargSpec; value: 
       onChange={onChange}
       placeholder={def ?? (spec.kind === "string" ? "" : "0")}
       mono
-      {...(spec.kind === "int" || spec.kind === "float" ? { type: "number", step: spec.kind === "int" ? "1" : "any", inputMode: "decimal" as const } : {})}
+      {...(spec.kind === "int" || spec.kind === "float" ? { type: "number", step: spec.kind === "int" ? "1" : "any", min: spec.minimum, max: spec.maximum, inputMode: "decimal" as const } : {})}
     />
   );
 }

@@ -8,6 +8,7 @@ import * as Icon from "../../ui/icons";
 import { Empty, ErrorBox, SkeletonRows } from "../../ui/kit";
 import { Dialog, useToast } from "../../ui/overlay";
 import { trialHref } from "./util";
+import { ModelPicker } from "../run/ModelPicker";
 
 interface Check {
   outcome: "pass" | "fail" | "not_applicable" | string;
@@ -164,14 +165,12 @@ export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; ope
             ))}
           </select>
         </div>
-        <div className="field analyze-form__wide">
-          <label htmlFor="an-model">Model</label>
-          <input id="an-model" className="input input--mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="openai/gpt-6-luna" disabled={busy} />
-          <span className="field__help">Model name or an alias the agent accepts. Empty uses the default shown.</span>
+        <div className="analyze-form__wide">
+          <ModelPicker value={model} onChange={setModel} providers={opts.data?.providers ?? []} suggested={opts.data?.suggested_models[agent]} loading={!opts.data && !opts.error} disabled={busy} help="Agent's default: the model the agent picks itself." />
         </div>
         <div className="field">
           <label htmlFor="an-n">Concurrent analyses</label>
-          <input id="an-n" className="input num" type="number" min={1} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} disabled={busy} />
+          <input id="an-n" className="input num" type="number" min={1} step={1} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} disabled={busy} />
         </div>
         <label className="check" style={{ alignSelf: "center" }}>
           <input type="checkbox" checked={failed} onChange={(e) => setFailed(e.target.checked)} disabled={busy} /> Only failed trials

@@ -28,6 +28,9 @@ macro_rules! error_kinds {
         }
 
         impl ErrorKind {
+            /// Every name hbench raises, in declaration order (New run's retry picker lists them).
+            pub const NAMES: &[&str] = &[$($name,)*];
+
             pub fn as_str(&self) -> &str {
                 match self {
                     $(ErrorKind::$variant => $name,)*
