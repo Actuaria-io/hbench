@@ -1,6 +1,7 @@
 // The launcher's draft (all strings, as typed) and its conversion to/from hbench's JobConfig JSON (src/config.rs).
 import type { KwargSpec, Obj } from "../../lib/types";
 import { boundsError, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, modelError, takesModel } from "./pick";
+import { globEscape, literalNames, picksByHand, type Picked } from "./task-pick";
 
 export type Source = "dataset" | "path" | "git";
 export interface KV {
@@ -38,7 +39,21 @@ export interface AgentDraft {
 export interface Draft {
   source: Source;
   /** `manual`: the name was typed (Dataset by name), not picked from the catalog. */
-  dataset: { name: string; version: string; manual?: boolean; registry_url: string; registry_path: string; task_names: string; exclude_task_names: string; n_tasks: string; overwrite: boolean; download_dir: string };
+  dataset: {
+    name: string;
+    version: string;
+    manual?: boolean;
+    registry_url: string;
+    registry_path: string;
+    /** Tasks checked by hand (task-pick.ts); null or missing = every task, or what the patterns below pick. */
+    picked?: Picked;
+    /** The patterns ("Advanced: patterns"): used only while `picked` is null. */
+    task_names: string;
+    exclude_task_names: string;
+    n_tasks: string;
+    overwrite: boolean;
+    download_dir: string;
+  };
   path: string;
   git: { git_url: string; git_commit_id: string; path: string };
   agents: AgentDraft[];
@@ -217,12 +232,19 @@ export function sourceError(d: Draft): string | undefined {
   return undefined;
 }
 
+/** Tasks checked by hand, but none of them: nothing would run. */
+export function taskPickError(d: Draft): string | undefined {
+  const p = d.dataset.picked;
+  return d.source === "dataset" && picksByHand(p) && p.length === 0 ? "Pick at least one task to run." : undefined;
+}
+
 /** All blocking errors (for the submit gate). */
 export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): string[] {
   const errs: (string | undefined)[] = [
     sourceError(d),
     versionError(d),
-    numError(d.dataset.n_tasks, { int: true, min: 1 }),
+    taskPickError(d),
+    picksByHand(d.dataset.picked) ? undefined : numError(d.dataset.n_tasks, { int: true, min: 1 }),
     numError(d.job.n_attempts, { int: true, min: 1 }),
     numError(d.job.n_concurrent_trials, { int: true, min: 1 }),
     numError(d.job.timeout_multiplier, { min: 0 }),
@@ -360,15 +382,19 @@ export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>): Obj {
   if (str(d.job.job_name)) cfg.job_name = d.job.job_name.trim();
   if (d.source === "dataset") {
     const ds = d.dataset;
+    // Tasks picked by hand go as exact names, and the patterns wait; otherwise the patterns, if any. No task picked
+    // by hand is nothing to run: no dataset at all (never `task_names: []`, which once meant every task).
+    const byHand = picksByHand(ds.picked) ? ds.picked : null;
+    if (byHand && !byHand.length) return cfg;
     cfg.datasets = [
       {
         name: str(ds.name),
         version: str(ds.version),
         registry_url: str(ds.registry_url),
         registry_path: str(ds.registry_path),
-        task_names: list(ds.task_names).length ? list(ds.task_names) : null,
-        exclude_task_names: list(ds.exclude_task_names).length ? list(ds.exclude_task_names) : null,
-        n_tasks: num(ds.n_tasks),
+        task_names: byHand ? byHand.map(globEscape) : list(ds.task_names).length ? list(ds.task_names) : null,
+        exclude_task_names: byHand ? null : list(ds.exclude_task_names).length ? list(ds.exclude_task_names) : null,
+        n_tasks: byHand ? null : num(ds.n_tasks),
         overwrite: ds.overwrite,
         download_dir: str(ds.download_dir),
       },
@@ -398,12 +424,15 @@ export function fromConfig(c: Obj, specs: Record<string, KwargSpec[]>): Draft {
     d.path = ds.path;
   } else if (ds) {
     d.source = "dataset";
+    // An include list of exact names, alone, was picked by hand (or could have been): it loads as checkboxes.
+    const exact = !ds.exclude_task_names?.length && ds.n_tasks == null ? literalNames(ds.task_names) : null;
     d.dataset = {
       name: s(ds.name),
       version: s(ds.version),
       registry_url: s(ds.registry_url),
       registry_path: s(ds.registry_path),
-      task_names: join(ds.task_names),
+      picked: exact,
+      task_names: exact ? "" : join(ds.task_names),
       exclude_task_names: join(ds.exclude_task_names),
       n_tasks: s(ds.n_tasks),
       overwrite: !!ds.overwrite,

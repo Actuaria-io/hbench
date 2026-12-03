@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod confirm;
+mod folder_pick;
 mod install;
 mod run_link;
 mod server;
@@ -236,12 +237,17 @@ fn open_folder_now(app: &AppHandle, folder: PathBuf, remember: Remember) {
 }
 
 fn pick_folder(app: &AppHandle) {
-    let current = app.state::<AppState>().settings.lock().unwrap().folder.clone();
-    let mut dialog = app.dialog().file().set_title("Open a jobs or tasks folder");
-    if let Some(c) = current {
-        dialog = dialog.set_directory(c);
-    }
-    if let Some(p) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) {
+    // One picker at a time, with a cooldown after each (folder_pick.rs): a page can't reopen it in a loop.
+    let picked = {
+        let Some(_open) = folder_pick::PICKERS.begin() else { return };
+        let current = app.state::<AppState>().settings.lock().unwrap().folder.clone();
+        let mut dialog = app.dialog().file().set_title("Open a jobs or tasks folder");
+        if let Some(c) = current {
+            dialog = dialog.set_directory(c);
+        }
+        dialog.blocking_pick_folder().and_then(|p| p.into_path().ok())
+    };
+    if let Some(p) = picked {
         open_folder(app, p);
     }
 }
@@ -297,6 +303,8 @@ fn page_action(app: AppHandle, url: Url) {
             "server-log" => {
                 let _ = app.opener().open_path(log_path(&app).to_string_lossy(), None::<&str>);
             }
+            // Takes no parameters: the page gets back only the folder the user chose.
+            "pick-folder" => folder_pick::action(&app),
             "update" => update::action(&app, param("do").as_deref().unwrap_or_default()),
             "run-link" => run_link::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce")),
             "install" => install::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce"), param("target")),

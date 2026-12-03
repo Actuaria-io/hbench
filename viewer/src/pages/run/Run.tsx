@@ -17,11 +17,13 @@ import { Area, Check, Choice, KvRows, KwargField, Num, Section, Select, ShowAllE
 import { ModelPicker } from "./ModelPicker";
 import { Picker } from "../../ui/Combobox";
 import { RetryPicker } from "./RetryPicker";
-import { cleanupOf, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
+import { cleanupOf, envKeyError, gitUrlError, hostsError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
 import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./catalog";
 import { useDetails } from "./details";
-import { draftErrors, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
+import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
 import { NEW_SERVER, ServerPanel } from "./server";
+import { DownloadSection, TasksSection } from "./TaskPicker";
+import { picksByHand } from "./task-pick";
 import { openedNotice, pickFromLink, resolve, settle, useRunRequest } from "../../desktop/run-link";
 
 type History = { job_name: string; config: Obj }[];
@@ -158,6 +160,7 @@ export default function Run() {
 
   const config = useMemo(() => toConfig(draft, specs), [draft, specs]);
   const errors = draftErrors(draft, specs);
+  const noTasks = taskPickError(draft);
   if (draft.env.type !== "docker") errors.push("hbench runs docker environments only.");
 
   const start = async () => {
@@ -311,8 +314,8 @@ export default function Run() {
                 Start over
               </button>
               <span className="toolbar__spacer" />
-              {submitted && errors.length > 0 ? <span className="run-submit__msg">{errors.length} to fix</span> : <RunSize draft={draft} entry={entry} />}
-              <button type="submit" className="btn btn--primary" disabled={busy} data-state={busy ? "loading" : undefined}>
+              {noTasks ? <span className="run-submit__msg">{noTasks}</span> : submitted && errors.length > 0 ? <span className="run-submit__msg">{errors.length} to fix</span> : <RunSize draft={draft} entry={entry} />}
+              <button type="submit" className="btn btn--primary" disabled={busy || !!noTasks} data-state={busy ? "loading" : undefined}>
                 {busy ? <Spinner label="Starting" /> : <Icon.Play size={13} />}
                 {busy ? "Starting…" : "Start run"}
               </button>
@@ -352,8 +355,6 @@ function SourceSection({ draft, up, entry, changeTo, serverError }: { draft: Dra
   const details = useDetails();
   const info = entry && details.state(entry);
   const nTasks = info?.status === "ready" ? info.details.n_tasks : undefined;
-  const filters = [ds.task_names.trim() && `only ${ds.task_names.trim()}`, ds.exclude_task_names.trim() && `not ${ds.exclude_task_names.trim()}`, ds.n_tasks.trim() && `first ${ds.n_tasks.trim()}`].filter(Boolean).join(" · ");
-  const download = [ds.registry_url, ds.registry_path, ds.download_dir, ds.overwrite && "re-download"].filter(Boolean).join(" · ");
   return (
     <section className="run-block" aria-labelledby="run-source">
       <div className="run-block__head">
@@ -372,23 +373,8 @@ function SourceSection({ draft, up, entry, changeTo, serverError }: { draft: Dra
               <Text label="Version" value={ds.version} onChange={(v) => up((d) => void (d.dataset.version = v))} placeholder="2.0" mono error={versionError(draft)} help="The default registry needs one." />
             </div>
           )}
-          <Section title="Tasks to run" summary={filters || (entry && nTasks !== undefined && ds.version === entry.version ? `all ${nTasks}` : "all")}>
-            <div className="run-row">
-              <Text label="Include tasks" value={ds.task_names} onChange={(v) => up((d) => void (d.dataset.task_names = v))} placeholder="*api*, test_*" mono help="Comma-separated names or globs." />
-              <Text label="Exclude tasks" value={ds.exclude_task_names} onChange={(v) => up((d) => void (d.dataset.exclude_task_names = v))} placeholder="slow_*" mono help="Applied after include." />
-              <Num label="Max tasks" value={ds.n_tasks} onChange={(v) => up((d) => void (d.dataset.n_tasks = v))} placeholder="all" error={numError(ds.n_tasks, { int: true, min: 1 })} help="Blank = every task." />
-            </div>
-          </Section>
-          <Section title={entry ? "Download" : "Registry & download"} summary={download || (entry ? "default cache" : "default registry")}>
-            {!entry && (
-              <div className="run-row">
-                <Text label="Registry URL" value={ds.registry_url} onChange={(v) => up((d) => void (d.dataset.registry_url = v))} placeholder="https://example.com/registry.json" mono error={httpUrlError(ds.registry_url)} help="A registry.json on the web, instead of the default registry." />
-                <Text label="Registry file" value={ds.registry_path} onChange={(v) => up((d) => void (d.dataset.registry_path = v))} placeholder="/path/to/registry.json" mono help="Or a registry.json on this machine: its full path." />
-              </div>
-            )}
-            <Text label="Download dir" value={ds.download_dir} onChange={(v) => up((d) => void (d.dataset.download_dir = v))} placeholder="~/.cache/…" mono help="Blank = the default cache." />
-            <Check label="Re-download the dataset even if it's cached" checked={ds.overwrite} onChange={(v) => up((d) => void (d.dataset.overwrite = v))} />
-          </Section>
+          <TasksSection draft={draft} up={up} entry={entry} nTasks={entry && ds.version === entry.version ? nTasks : undefined} />
+          <DownloadSection draft={draft} up={up} entry={entry} />
         </>
       )}
       {draft.source === "path" && (
@@ -517,9 +503,10 @@ function RunSize({ draft, entry }: { draft: Draft; entry?: CatalogDataset }) {
   if (draft.source !== "dataset" || !entry || ds.version !== entry.version || info?.status !== "ready") return null;
   const n = info.details.n_tasks;
   const whole = (s: string, fallback: number) => (Number.isInteger(Number(s)) && Number(s) > 0 ? Number(s) : fallback);
-  const tasks = Math.min(n, whole(ds.n_tasks, n));
+  const byHand = picksByHand(ds.picked) ? ds.picked : null;
+  const tasks = byHand ? byHand.length : Math.min(n, whole(ds.n_tasks, n));
   const runs = draft.agents.length * whole(draft.job.n_attempts, 1);
-  const filtered = !!(ds.task_names.trim() || ds.exclude_task_names.trim());
+  const filtered = !byHand && !!(ds.task_names.trim() || ds.exclude_task_names.trim());
   const trials = tasks * runs;
   return (
     <span className="run-submit__size num" title={`${tasks} tasks × ${draft.agents.length} agent${draft.agents.length === 1 ? "" : "s"} × ${whole(draft.job.n_attempts, 1)} attempt${whole(draft.job.n_attempts, 1) === 1 ? "" : "s"}`}>
