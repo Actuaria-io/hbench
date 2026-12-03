@@ -269,3 +269,21 @@ fn run_options_carry_the_pick_lists() {
     let temperature = o["agent_kwargs"]["goose"].as_array().unwrap().iter().find(|s| s["key"] == "temperature").unwrap();
     assert_eq!((temperature["minimum"].as_f64(), temperature["maximum"].as_f64()), (Some(0.0), Some(1.0)));
 }
+
+#[test]
+fn a_run_name_must_be_a_plain_folder_name() {
+    let app = fixture();
+    let launch = |name: &str| {
+        let body = json!({"job_name": name, "datasets": [{"path": "/nonexistent"}]}).to_string();
+        handle(&app, &Req { method: "POST", url: "/api/run", origin: None, host: Some("127.0.0.1:8080"), body: body.as_bytes() })
+    };
+    let long = "a".repeat(101);
+    for bad in ["", "..", ".", ".hidden", "../escape", "a/b", "a\\b", "/abs", "a\nb", "a\u{7}b", "-flag", "a b", long.as_str()] {
+        let r = launch(bad);
+        assert_eq!(r.status, 422, "{bad:?}: {}", String::from_utf8_lossy(&r.body));
+        assert!(String::from_utf8_lossy(&r.body).contains("run name"), "{bad:?}");
+    }
+    assert!(!app.folder.parent().unwrap().join("escape").exists());
+    // A plain name passes the check: this one exists already, so the launch stops at the 409.
+    assert_eq!(launch("2026-01-02__00-00-00").status, 409);
+}

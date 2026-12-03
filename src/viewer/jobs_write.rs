@@ -109,6 +109,14 @@ impl App {
             return Err(err(422, e));
         }
         let job_name = cfg.job_name.clone();
+        if !plain_folder_name(&job_name)
+            || std::path::absolute(self.folder.join(&job_name)).ok().as_deref().and_then(Path::parent) != Some(self.folder.as_path())
+        {
+            return Err(err(
+                422,
+                "A run name is 1-100 letters, digits, . _ and -, starting with a letter or digit (it names the run's folder).",
+            ));
+        }
         data["job_name"] = json!(job_name);
         let mut runs = self.runs.lock().unwrap();
         if self.folder.join(&job_name).exists() || runs.contains_key(&job_name) {
@@ -249,4 +257,12 @@ fn server_models(b: &Value) -> Res {
         }
         Err(e) => Err(err(502, format!("Couldn't list the models at {root}/v1/models: {e:#}"))),
     }
+}
+
+/// A run's name names its folder in the jobs folder: 1-100 of `A-Z a-z 0-9 . _ -`, starting with a letter or digit
+/// (so no separators, `..`, hidden folders or control characters). New run's page checks the same (`jobNameError`).
+fn plain_folder_name(name: &str) -> bool {
+    (1..=100).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
