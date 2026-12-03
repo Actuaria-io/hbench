@@ -242,3 +242,12 @@ fn server_models_lists_a_self_hosted_servers_models() {
     assert_eq!(r["served_by"], "tensorfold");
     server.join().unwrap();
 }
+
+#[test]
+fn a_run_with_an_empty_include_list_is_refused() {
+    let app = fixture();
+    let body = br#"{"datasets": [{"name": "fmla-leave", "version": "1.0.1", "task_names": []}], "agents": [{"name": "oracle"}]}"#;
+    let r = handle(&app, &Req { method: "POST", url: "/api/run", origin: None, host: Some("127.0.0.1:8080"), body });
+    assert_eq!(r.status, 422);
+    assert!(String::from_utf8_lossy(&r.body).contains("task_names is empty"));
+}
