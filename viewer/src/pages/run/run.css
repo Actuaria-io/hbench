@@ -457,3 +457,123 @@
 .run-linknote--bad > svg {
   color: var(--color-bad);
 }
+
+/* ---------------------------------------------------------------- tasks to run (TaskPicker.tsx) */
+.task-pick {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.task-pick__set,
+.run-adv__body {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.task-pick__set:disabled {
+  opacity: 0.55;
+}
+.task-pick__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+.task-pick__all {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.task-pick__filter {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+  margin-left: auto;
+}
+.task-pick__shown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+/* A fixed height that scrolls: a set of 500 tasks doesn't push the rest of the form away. */
+.task-pick__list {
+  display: grid;
+  align-content: start;
+  max-height: 17rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-2xs) var(--space-xs);
+  list-style: none;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-raised);
+}
+.task-pick__list > li,
+.task-pick__skel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  min-height: 28px;
+}
+.task-pick__list .check {
+  min-width: 0;
+  max-width: 100%;
+}
+.task-pick__none {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.task-pick__note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.task-pick__note.is-error {
+  color: var(--color-bad);
+}
+.run-adv {
+  margin-top: var(--space-xs);
+}
+.run-adv__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 28px;
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+  list-style: none;
+  cursor: pointer;
+}
+.run-adv__summary::-webkit-details-marker {
+  display: none;
+}
+.run-adv[open] > .run-adv__summary .run-section__chev {
+  transform: rotate(90deg);
+}
+.run-adv__body {
+  padding-top: var(--space-xs);
+}
+/* A button that reads as a link inside a sentence ("Use default", "Clear them"). */
+.run-linkbtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.run-linkbtn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.run-pick-error {
+  color: var(--color-bad);
+}

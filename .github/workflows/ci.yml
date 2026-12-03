@@ -175,11 +175,12 @@ jobs:
         run: npm ci
       - name: Type-check and build bundle
         run: npm run build
-      - name: Run the desktop link checks
+      - name: Run the desktop link and New run checks
         run: |
-          for check in install-view run-link; do
-            npx --no-install rolldown "src/desktop/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$check.check.mjs"
-            node "$RUNNER_TEMP/$check.check.mjs"
+          for check in desktop/install-view desktop/run-link desktop/folder-pick pages/run/task-pick; do
+            name="$(basename "$check")"
+            npx --no-install rolldown "src/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$name.check.mjs"
+            node "$RUNNER_TEMP/$name.check.mjs"
           done
       - name: Verify committed bundle is up to date
         run: |
@@ -193,8 +194,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Our own Mac (local-mac) for pushes and the repository's own pull requests; a fork's pull request
+          # never runs on it (this repository is public) and gets GitHub's macOS runner instead.
           - name: macOS
-            runner: macos-15
+            runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'local-mac' || 'macos-15' }}
             bundles: app
           # The oldest Ubuntu the release supports: its glibc and WebKitGTK are the app's minimum.
           - name: Linux
@@ -203,7 +206,7 @@ jobs:
           - name: Windows
             runner: windows-2025
             bundles: nsis
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'local-mac' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     defaults:
       run:
         # Windows runners default to PowerShell.
