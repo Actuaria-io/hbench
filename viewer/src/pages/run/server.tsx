@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Icon from "../../ui/icons";
 import { send } from "../../lib/api";
 import { Field, Text } from "./fields";
+import { Picker } from "../../ui/Combobox";
 import { fromContainer, serverApi, serverRoot, type AgentDraft, type ServerDraft } from "./form";
 
 interface Probe {
@@ -82,14 +83,7 @@ export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: 
         {models.length ? (
           <Field label="Model" required help={`${models.length} served; the agent asks for ${api.provider}/<model>.`}>
             {(p) => (
-              <select {...p} className="select input--mono" value={agent.model} onChange={(e) => onChange({ ...agent, model: e.target.value })}>
-                {!models.includes(agent.model) && <option value={agent.model}>{agent.model || "Pick a model"}</option>}
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <Picker {...p} mono value={agent.model} onChange={(model) => onChange({ ...agent, model })} options={models.map((m) => ({ value: m, label: m }))} placeholder="Pick a model" />
             )}
           </Field>
         ) : (

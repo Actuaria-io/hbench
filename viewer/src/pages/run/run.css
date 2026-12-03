@@ -576,4 +576,97 @@
 }
 .run-pick-error {
   color: var(--color-bad);
+
+/* The model pick list, and the typed name under it when "Other model…" is picked. */
+.run-model {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+/* Radio choices with a line of help each ("When a trial ends"). */
+.run-choice {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0 0 var(--space-sm);
+  padding: 0;
+  border: 0;
+}
+.run-choice__opt {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.run-choice__opt input {
+  margin-top: var(--space-3xs);
+}
+.run-choice__help {
+  display: block;
+  min-height: 0;
+}
+
+/* Checkbox lists (which errors are retried). */
+.run-picklist {
+  display: grid;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.run-picklist__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-lg);
+}
+.run-picklist__count {
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+.run-picklist__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-sm) var(--space-md);
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+}
+.run-picklist__group {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.run-picklist__group legend {
+  margin-bottom: var(--space-2xs);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.run-picklist__group .check {
+  align-items: flex-start;
+}
+.run-picklist__code {
+  font-size: var(--text-xs);
+}
+.run-note-tight {
+  margin: calc(var(--space-xs) * -1) 0 var(--space-sm);
+}
+/* The version picker as a searchable list (more than ten versions). */
+.combo.run-ds__version {
+  height: auto;
+  padding: 0;
+  width: 9rem;
+}
+.combo.run-ds__version .combo__input {
+  height: 24px;
+  font: 500 var(--text-xs) / 1 var(--font-mono);
 }

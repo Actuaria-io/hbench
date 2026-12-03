@@ -205,11 +205,11 @@ fn native_pick_directory() -> Result<Option<String>> {
         Ok((out.status.success() && !p.is_empty()).then_some(p))
     };
     if cfg!(target_os = "macos") {
-        return run("osascript", &["-e", "POSIX path of (choose folder with prompt \"Select a dataset folder\")"]);
+        return run("osascript", &["-e", "POSIX path of (choose folder with prompt \"Select a folder\")"]);
     }
     if cfg!(windows) {
         let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-                      $d.Description = 'Select a dataset folder'; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
+                      $d.Description = 'Select a folder'; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
         return run("powershell", &["-NoProfile", "-STA", "-Command", script]);
     }
     if cfg!(target_os = "linux") {

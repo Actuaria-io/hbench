@@ -1,5 +1,6 @@
 // The launcher's draft (all strings, as typed) and its conversion to/from hbench's JobConfig JSON (src/config.rs).
 import type { KwargSpec, Obj } from "../../lib/types";
+import { boundsError, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, modelError, takesModel } from "./pick";
 import { globEscape, literalNames, picksByHand, type Picked } from "./task-pick";
 
 export type Source = "dataset" | "path" | "git";
@@ -206,8 +207,7 @@ export function jsonError(s: string, objectOnly = false): string | undefined {
 export function kwargError(spec: KwargSpec, raw: string | undefined): string | undefined {
   const s = raw ?? "";
   if (s.trim() === "") return spec.required ? "Required by this agent." : undefined;
-  if (spec.kind === "int") return numError(s, { int: true });
-  if (spec.kind === "float") return numError(s);
+  if (spec.kind === "int" || spec.kind === "float") return numError(s, { int: spec.kind === "int" }) ?? boundsError(Number(s), spec.minimum, spec.maximum);
   if (spec.kind === "json") return jsonError(s);
   return undefined;
 }
@@ -251,6 +251,11 @@ export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): strin
     jsonError(d.env.kwargs, true),
     jsonError(d.verifier.kwargs, true),
     numError(d.retry.max_retries, { int: true, min: 0 }),
+    jobNameError(d.job.job_name),
+    hostsError(d.env.extra_allowed_hosts),
+    d.source === "git" ? gitUrlError(d.git.git_url) : undefined,
+    d.source === "dataset" ? httpUrlError(d.dataset.registry_url) : undefined,
+    ...[...d.env.env, ...d.verifier.env].map((x) => envKeyError(x.k)),
   ];
   for (const a of d.agents) {
     if (!a.name) errs.push("Pick an agent.");
@@ -260,6 +265,9 @@ export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): strin
     }
     for (const s of specs[a.name] ?? []) errs.push(kwargError(s, a.kwargs[s.key]));
     errs.push(numError(a.n_concurrent, { int: true, min: 1 }));
+    if (Number(a.n_concurrent) > Number(d.job.n_concurrent_trials || 4)) errs.push(`${a.name}: trials at a time can't be more than the run's ${d.job.n_concurrent_trials || 4}.`);
+    if (!a.server && takesModel(a.name)) errs.push(modelError(a.model));
+    errs.push(hostsError(a.extra_allowed_hosts), ...a.env.map((x) => envKeyError(x.k)));
   }
   return errs.filter((e): e is string => !!e);
 }

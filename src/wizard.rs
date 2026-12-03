@@ -20,7 +20,7 @@ pub const LOGO: &str = "\
 ▟█▀ ▄█▛▘▀█▙▖  ╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═══╝ ╚═════╝╚═╝  ╚═╝";
 
 /// Agents offered first, with the model suggested for each (None = the agent takes no model or has no default).
-const TOP_AGENTS: &[(&str, &str, Option<&str>)] = &[
+pub(crate) const TOP_AGENTS: &[(&str, &str, Option<&str>)] = &[
     ("claude-code", "Claude Code · Anthropic", Some("anthropic/claude-opus-5-5")),
     ("codex", "Codex · OpenAI", Some("openai/gpt-6.1-sol")),
     ("gemini-cli", "Gemini CLI · Google", Some("google/gemini-3-pro")),
@@ -33,7 +33,7 @@ const TOP_AGENTS: &[(&str, &str, Option<&str>)] = &[
 /// Providers offered for the model, with their models; an empty list asks for the model name.
 // ponytail: a hand-picked list (the bundled price table is stale and has thousands of entries); "other…" and
 // "custom…" reach every other provider and model.
-const PROVIDERS: &[(&str, &[&str])] = &[
+pub(crate) const PROVIDERS: &[(&str, &[&str])] = &[
     ("anthropic", &["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"]),
     ("openai", &["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna", "gpt-5.6-sol"]),
     ("google", &["gemini-3-pro", "gemini-3.5-flash"]),

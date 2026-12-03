@@ -394,8 +394,14 @@ impl App {
             ["run", "options"] => {
                 let agents = crate::agents::agent_names_by_popularity();
                 let kwargs: Map<String, Value> = agents.iter().map(|a| (a.to_string(), Value::Array(agent_kwarg_specs(a)))).collect();
+                // The pick lists New run offers: the wizard's providers and models, each agent's suggested model, and
+                // the error names the retry lists match.
+                let providers: Vec<Value> = crate::wizard::PROVIDERS.iter().map(|(p, ms)| json!({"id": p, "models": ms})).collect();
+                let suggested: Map<String, Value> =
+                    crate::wizard::TOP_AGENTS.iter().filter_map(|(a, _, m)| Some((a.to_string(), json!((*m)?)))).collect();
                 ok_json(json!({
                     "agents": agents, "agent_kwargs": kwargs, "environments": ENVIRONMENTS, "resource_modes": RESOURCE_MODES,
+                    "providers": providers, "suggested_models": suggested, "error_kinds": crate::env::ErrorKind::NAMES,
                     "defaults": serde_json::to_value(crate::config::JobConfig::default()).unwrap_or_default(), "jobs_dir": self.folder.to_string_lossy(),
                 }))
             }
@@ -567,6 +573,11 @@ fn agent_kwarg_specs(name: &str) -> Vec<Value> {
         let mut spec = json!({"key": key, "kind": kind});
         for f in ["default", "description"] {
             if let Some(v) = prop.get(f) {
+                spec[f] = v.clone();
+            }
+        }
+        for f in ["minimum", "maximum"] {
+            if let Some(v) = vs.get(f).or_else(|| prop.get(f)) {
                 spec[f] = v.clone();
             }
         }

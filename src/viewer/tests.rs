@@ -253,6 +253,24 @@ fn a_run_with_an_empty_include_list_is_refused() {
 }
 
 #[test]
+fn run_options_carry_the_pick_lists() {
+    let (status, o) = get(&fixture(), "/api/run/options");
+    assert_eq!(status, 200);
+    let anthropic = o["providers"].as_array().unwrap().iter().find(|p| p["id"] == "anthropic").expect("anthropic is offered");
+    assert!(anthropic["models"].as_array().is_some_and(|m| !m.is_empty()));
+    let claude = o["suggested_models"]["claude-code"].as_str().unwrap();
+    assert!(
+        claude.starts_with("anthropic/") && anthropic["models"].as_array().unwrap().iter().any(|m| claude.ends_with(m.as_str().unwrap()))
+    );
+    assert!(o["suggested_models"].get("oracle").is_none(), "an agent without a model has no suggestion");
+    let kinds: Vec<&str> = o["error_kinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(kinds.contains(&"AgentTimeoutError") && kinds.contains(&"ApiRateLimitError") && kinds.len() > 30);
+    // A number option's bounds, even inside an anyOf with null.
+    let temperature = o["agent_kwargs"]["goose"].as_array().unwrap().iter().find(|s| s["key"] == "temperature").unwrap();
+    assert_eq!((temperature["minimum"].as_f64(), temperature["maximum"].as_f64()), (Some(0.0), Some(1.0)));
+}
+
+#[test]
 fn a_run_name_must_be_a_plain_folder_name() {
     let app = fixture();
     let launch = |name: &str| {

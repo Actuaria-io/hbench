@@ -9,6 +9,7 @@ import { Check, Num, Section, Text } from "./fields";
 import { numError, taskPickError, type Draft } from "./form";
 import { FILTER_FROM, allState, filterNames, picksByHand, pickedCount, prune, selectedLabel, setPicked, toggleAll } from "./task-pick";
 import { useTaskNames } from "./tasks";
+import { httpUrlError } from "./pick";
 
 type Up = (fn: (d: Draft) => void) => void;
 
@@ -233,8 +234,8 @@ export function DownloadSection({ draft, up, entry }: { draft: Draft; up: Up; en
     <Section title={entry ? "Download" : "Registry & download"} summary={summary || (entry ? "default cache" : "default registry")}>
       {!entry && (
         <div className="run-row">
-          <Text label="Registry URL" value={ds.registry_url} onChange={(v) => up((d) => void (d.dataset.registry_url = v))} placeholder="https://…/registry.json" mono help="A registry.json to use instead of the default registry." />
-          <Text label="Registry path" value={ds.registry_path} onChange={(v) => up((d) => void (d.dataset.registry_path = v))} placeholder="./registry.json" mono help="A local registry.json instead of a URL." />
+          <Text label="Registry URL" value={ds.registry_url} onChange={(v) => up((d) => void (d.dataset.registry_url = v))} placeholder="https://example.com/registry.json" mono error={httpUrlError(ds.registry_url)} help="A registry.json on the web, instead of the default registry." />
+          <Text label="Registry file" value={ds.registry_path} onChange={(v) => up((d) => void (d.dataset.registry_path = v))} placeholder="/path/to/registry.json" mono help="Or a registry.json on this machine: its full path." />
         </div>
       )}
       <div className={canBrowse ? "run-row run-row--browse" : undefined}>

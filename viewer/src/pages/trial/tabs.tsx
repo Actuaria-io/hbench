@@ -10,6 +10,8 @@ import { useToast } from "../../ui/overlay";
 import * as Icon from "../../ui/icons";
 import { Long } from "./TrajectoryTab";
 import { api, fileUrl, textOf, type TrialRef } from "./util";
+import { ModelPicker } from "../run/ModelPicker";
+import { Picker } from "../../ui/Combobox";
 
 function Block({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -370,21 +372,9 @@ function AnalyzeForm({ t, onDone }: { t: TrialRef; onDone: (summary: string) => 
     >
       <div className="field">
         <label htmlFor="an-agent">Agent</label>
-        <select id="an-agent" className="select" value={agent} onChange={(e) => setAgent(e.target.value)} disabled={busy}>
-          {(opts.data?.agents ?? [agent]).map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
+        <Picker id="an-agent" value={agent} onChange={setAgent} disabled={busy} options={(opts.data?.agents ?? [agent]).map((a) => ({ value: a, label: a }))} />
       </div>
-      <div className="field">
-        <label htmlFor="an-model">Model</label>
-        <input id="an-model" className="input input--mono" list="an-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder="openai/gpt-6-luna" disabled={busy} />
-        <datalist id="an-models">
-          {models.data?.models.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-      </div>
+      <ModelPicker value={model} onChange={setModel} providers={opts.data?.providers ?? []} suggested={opts.data?.suggested_models[agent]} suggestions={models.data?.models} loading={!opts.data && !opts.error} disabled={busy} />
       <div className="field">
         <label htmlFor="an-env">Environment</label>
         <select id="an-env" className="select" value={env} onChange={(e) => setEnv(e.target.value)} disabled={busy}>

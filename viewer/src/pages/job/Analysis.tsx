@@ -8,6 +8,8 @@ import * as Icon from "../../ui/icons";
 import { Empty, ErrorBox, SkeletonRows } from "../../ui/kit";
 import { Dialog, useToast } from "../../ui/overlay";
 import { trialHref } from "./util";
+import { ModelPicker } from "../run/ModelPicker";
+import { Picker } from "../../ui/Combobox";
 
 interface Check {
   outcome: "pass" | "fail" | "not_applicable" | string;
@@ -103,6 +105,7 @@ export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: numbe
 
 export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; open: boolean; onClose: () => void; onDone: () => void }) {
   const opts = useApi<RunOptions>(open ? "/api/run/options" : null);
+  const models = useApi<{ models: string[] }>(open ? "/api/run/models" : null);
   const [agent, setAgent] = useState("codex");
   const [model, setModel] = useState("");
   const [env, setEnv] = useState("docker");
@@ -150,11 +153,7 @@ export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; ope
       <div className="analyze-form">
         <div className="field">
           <label htmlFor="an-agent">Agent</label>
-          <select id="an-agent" className="select" value={agent} onChange={(e) => setAgent(e.target.value)} disabled={busy}>
-            {(opts.data?.agents ?? [agent]).map((a) => (
-              <option key={a}>{a}</option>
-            ))}
-          </select>
+          <Picker id="an-agent" value={agent} onChange={setAgent} disabled={busy} options={(opts.data?.agents ?? [agent]).map((a) => ({ value: a, label: a }))} />
         </div>
         <div className="field">
           <label htmlFor="an-env">Environment</label>
@@ -164,14 +163,12 @@ export function AnalyzeDialog({ job, open, onClose, onDone }: { job: string; ope
             ))}
           </select>
         </div>
-        <div className="field analyze-form__wide">
-          <label htmlFor="an-model">Model</label>
-          <input id="an-model" className="input input--mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="openai/gpt-6-luna" disabled={busy} />
-          <span className="field__help">Model name or an alias the agent accepts. Empty uses the default shown.</span>
+        <div className="analyze-form__wide">
+          <ModelPicker value={model} onChange={setModel} providers={opts.data?.providers ?? []} suggested={opts.data?.suggested_models[agent]} suggestions={models.data?.models} loading={!opts.data && !opts.error} disabled={busy} help="Agent's default: the model the agent picks itself." />
         </div>
         <div className="field">
           <label htmlFor="an-n">Concurrent analyses</label>
-          <input id="an-n" className="input num" type="number" min={1} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} disabled={busy} />
+          <input id="an-n" className="input num" type="number" min={1} step={1} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} disabled={busy} />
         </div>
         <label className="check" style={{ alignSelf: "center" }}>
           <input type="checkbox" checked={failed} onChange={(e) => setFailed(e.target.checked)} disabled={busy} /> Only failed trials

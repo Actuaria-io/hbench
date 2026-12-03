@@ -13,7 +13,11 @@ import { ago } from "../../lib/fmt";
 import { useDebounced, useStored } from "../../lib/state";
 import type { Catalog, CatalogDataset, KwargSpec, Obj, RunOptions, RunStatus } from "../../lib/types";
 import { useCommands, useTitle, type Command } from "../../shell";
-import { Area, Check, KvRows, KwargField, Num, Section, Select, ShowAllErrors, Text } from "./fields";
+import { Area, Check, Choice, KvRows, KwargField, Num, Section, Select, ShowAllErrors, Text } from "./fields";
+import { ModelPicker } from "./ModelPicker";
+import { Picker } from "../../ui/Combobox";
+import { RetryPicker } from "./RetryPicker";
+import { cleanupOf, envKeyError, gitUrlError, hostsError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
 import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./catalog";
 import { useDetails } from "./details";
 import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
@@ -274,17 +278,14 @@ export default function Run() {
                 <h2 id="run-agents">Agent</h2>
                 <span className="muted run-block__note">Each agent runs every task.</span>
               </div>
-              <datalist id="run-models">
-                {(models.data?.models ?? []).map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
               {draft.agents.map((a, i) => (
                 <AgentCard
                   key={i}
                   index={i}
                   agent={a}
                   agents={opts.agents}
+                  opts={opts}
+                  suggestions={models.data?.models}
                   specs={specs[a.name] ?? []}
                   removable={draft.agents.length > 1}
                   onChange={(next) => up((d) => void (d.agents[i] = next))}
@@ -298,7 +299,7 @@ export default function Run() {
               </div>
             </section>
             <EnvSection draft={draft} up={up} opts={opts} />
-            <JobSection draft={draft} up={up} jobNameServerError={jobNameServerError} />
+            <JobSection draft={draft} up={up} opts={opts} jobNameServerError={jobNameServerError} />
             <div className="run-submit">
               <button
                 type="button"
@@ -395,10 +396,10 @@ function SourceSection({ draft, up, entry, changeTo, serverError }: { draft: Dra
       )}
       {draft.source === "git" && (
         <>
-          <Text label="Repository URL" required value={draft.git.git_url} onChange={(v) => up((d) => void (d.git.git_url = v))} placeholder="https://github.com/org/tasks.git" mono error={err} />
+          <Text label="Repository URL" required value={draft.git.git_url} onChange={(v) => up((d) => void (d.git.git_url = v))} placeholder="https://github.com/org/tasks.git" mono error={gitUrlError(draft.git.git_url) ?? err} />
           <div className="run-row">
-            <Text label="Task path in the repo" required value={draft.git.path} onChange={(v) => up((d) => void (d.git.path = v))} placeholder="tasks/hello-world" mono />
-            <Text label="Commit" value={draft.git.git_commit_id} onChange={(v) => up((d) => void (d.git.git_commit_id = v))} placeholder="a1b2c3d" mono help="Blank = default branch head." />
+            <Text label="Task folder in the repository" required value={draft.git.path} onChange={(v) => up((d) => void (d.git.path = v))} placeholder="tasks/hello-world" mono help="The folder that holds task.toml, from the repository's top." />
+            <Text label="Commit" value={draft.git.git_commit_id} onChange={(v) => up((d) => void (d.git.git_commit_id = v))} placeholder="a1b2c3d" mono help="A commit hash. Blank: the latest on the default branch." />
           </div>
         </>
       )}
@@ -419,13 +420,7 @@ function DatasetSummary({ entry, version, onVersion }: { entry: CatalogDataset; 
         <Icon.Layers size={15} />
         <strong className="mono ink run-ds__name">{entry.name}</strong>
         {versions.length > 1 ? (
-          <select className="select run-ds__version" aria-label="Version" value={version} onChange={(e) => onVersion(e.target.value)}>
-            {versions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
+          <Picker className="run-ds__version" aria-label="Version" value={version} onChange={onVersion} options={versions.map((v) => ({ value: v, label: v }))} />
         ) : (
           <span className="chip">{version || entry.version}</span>
         )}
@@ -529,19 +524,40 @@ const AGENT_NOTES: Record<string, string> = {
   nop: "Does nothing: the score of an untouched environment.",
 };
 
-function AgentCard({ index, agent, agents, specs, removable, onChange, onRemove }: { index: number; agent: AgentDraft; agents: string[]; specs: KwargSpec[]; removable: boolean; onChange: (a: AgentDraft) => void; onRemove: () => void }) {
+function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, onChange, onRemove }: { index: number; agent: AgentDraft; agents: string[]; opts: RunOptions; suggestions?: string[]; specs: KwargSpec[]; removable: boolean; onChange: (a: AgentDraft) => void; onRemove: () => void }) {
   const set = (patch: Partial<AgentDraft>) => onChange({ ...agent, ...patch });
   const nSet = Object.values(agent.kwargs).filter((v) => v.trim()).length;
-  const advanced = [agent.n_concurrent && `${agent.n_concurrent} concurrent`, agent.custom.length && `${agent.custom.length} custom kwargs`, agent.env.length && `${agent.env.length} env vars`].filter(Boolean).join(" · ");
+  const advanced = [agent.n_concurrent && `${agent.n_concurrent} at a time`, agent.skills.trim() && "skills", agent.custom.length && `${agent.custom.length} custom options`, agent.env.length && `${agent.env.length} env vars`].filter(Boolean).join(" · ");
   const offerServer = takesServer(agent.name);
   const onServer = !!agent.server && offerServer;
   // Switching where the model comes from starts its name over: a provider/model name means nothing to a server.
   const useServer = (on: boolean) => set({ server: on ? (agent.server ?? NEW_SERVER) : null, model: "" });
+  // An agent with an options schema refuses any option it doesn't declare, so custom ones are for the others.
+  const offerCustom = !specs.length || agent.custom.length > 0;
+  const [pickMsg, setPickMsg] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const addSkill = async () => {
+    setPicking(true);
+    setPickMsg(undefined);
+    try {
+      const r = await send<{ path: string | null }>("POST", "/api/run/pick-directory");
+      if (r.path) set({ skills: [agent.skills.trim(), r.path].filter(Boolean).join(", ") });
+    } catch (e) {
+      setPickMsg(`${(e as Error).message} Type the path instead.`);
+    } finally {
+      setPicking(false);
+    }
+  };
   return (
     <div className="run-agent">
       <div className="run-row run-row--agent">
         <Select label={`Agent ${index + 1}`} value={agent.name} onChange={(name) => onChange({ ...agent, name, kwargs: {} })} options={agents} help={AGENT_NOTES[agent.name]} />
-        {onServer ? (
+        {!takesModel(agent.name) ? (
+          <div className="field run-modelsrc">
+            <span className="field__label">Model</span>
+            <div className="run-modelsrc__line muted">Not used: this agent needs no model.</div>
+          </div>
+        ) : onServer ? (
           <div className="field run-modelsrc">
             <span className="field__label">Model</span>
             <div className="run-modelsrc__line">
@@ -552,26 +568,19 @@ function AgentCard({ index, agent, agents, specs, removable, onChange, onRemove 
             </div>
           </div>
         ) : (
-          <Text
-            label="Model"
+          <ModelPicker
+            key={agent.name}
             value={agent.model}
             onChange={(model) => set({ model })}
-            list="run-models"
-            placeholder="provider/model"
-            mono
-            autoComplete="off"
+            providers={opts.providers}
+            suggested={opts.suggested_models[agent.name]}
+            suggestions={suggestions}
             help={
-              <>
-                Any LiteLLM name; suggestions as you type.
-                {offerServer && (
-                  <>
-                    {" "}
-                    <button type="button" className="run-linkbtn" onClick={() => useServer(true)}>
-                      Use a self-hosted server
-                    </button>
-                  </>
-                )}
-              </>
+              offerServer && (
+                <button type="button" className="run-linkbtn" onClick={() => useServer(true)}>
+                  Use a self-hosted server instead
+                </button>
+              )
             }
           />
         )}
@@ -590,22 +599,32 @@ function AgentCard({ index, agent, agents, specs, removable, onChange, onRemove 
             ))}
           </div>
         ) : (
-          <p className="muted run-note">No configurable options are declared for this agent.</p>
+          <p className="muted run-note">This agent declares no options. Add your own under Advanced agent options.</p>
         )}
       </Section>
       <Section title="Advanced agent options" summary={advanced || undefined}>
         <div className="run-row">
-          <Num label="Max concurrent (this agent)" value={agent.n_concurrent} onChange={(v) => set({ n_concurrent: v })} placeholder="job limit" error={numError(agent.n_concurrent, { int: true, min: 1 })} />
-          <Num label="Override timeout (s)" value={agent.override_timeout_sec} onChange={(v) => set({ override_timeout_sec: v })} placeholder="task value" error={numError(agent.override_timeout_sec, { min: 0 })} />
+          <Num label="Trials at a time (this agent)" value={agent.n_concurrent} onChange={(v) => set({ n_concurrent: v })} placeholder="the run's limit" min={1} step="1" error={numError(agent.n_concurrent, { int: true, min: 1 })} help="At most the run's trials at a time." />
+          <Num label="Time limit (s)" value={agent.override_timeout_sec} onChange={(v) => set({ override_timeout_sec: v })} placeholder="the task's" min={0} step="any" error={numError(agent.override_timeout_sec, { min: 0 })} help="Replaces each task's agent time limit." />
         </div>
         <div className="run-row">
-          <Num label="Override setup timeout (s)" value={agent.override_setup_timeout_sec} onChange={(v) => set({ override_setup_timeout_sec: v })} placeholder="default" error={numError(agent.override_setup_timeout_sec, { min: 0 })} />
-          <Num label="Max timeout (s)" value={agent.max_timeout_sec} onChange={(v) => set({ max_timeout_sec: v })} placeholder="none" error={numError(agent.max_timeout_sec, { min: 0 })} help="Caps the task's timeout." />
+          <Num label="Install time limit (s)" value={agent.override_setup_timeout_sec} onChange={(v) => set({ override_setup_timeout_sec: v })} placeholder="default" min={0} step="any" error={numError(agent.override_setup_timeout_sec, { min: 0 })} help="How long installing the agent may take." />
+          <Num label="Longest time limit (s)" value={agent.max_timeout_sec} onChange={(v) => set({ max_timeout_sec: v })} placeholder="no cap" min={0} step="any" error={numError(agent.max_timeout_sec, { min: 0 })} help="A task's time limit is cut to this." />
         </div>
-        <Text label="Skills" value={agent.skills} onChange={(v) => set({ skills: v })} placeholder="./skills/foo, ./skills/bar" mono help="Comma-separated skill directories." />
-        <Text label="Extra allowed hosts" value={agent.extra_allowed_hosts} onChange={(v) => set({ extra_allowed_hosts: v })} placeholder="api.example.com, *.pypi.org" mono />
-        <KvRows label="Custom kwargs" rows={agent.custom} onChange={(custom) => set({ custom })} keyPlaceholder="key" valuePlaceholder='value or JSON, e.g. 3 or {"a":1}' />
-        <KvRows label="Environment variables" rows={agent.env} onChange={(env) => set({ env })} valuePlaceholder="value or ${HOST_VAR}" help="Secrets are written to config.json as ${KEY} templates or redacted." />
+        <div className="run-row run-row--browse">
+          <Text label="Skills" value={agent.skills} onChange={(v) => set({ skills: v })} placeholder="/path/to/skills/review, /path/to/skills/tests" mono help="Skill folders on this machine, separated by commas. Browse adds one." />
+          <button type="button" className="btn run-browse" onClick={addSkill} disabled={picking} data-state={picking ? "loading" : undefined}>
+            {picking ? <Spinner label="Waiting for the folder picker" /> : <Icon.Folder size={14} />} Browse…
+          </button>
+        </div>
+        {pickMsg && (
+          <p className="field__help is-error run-note-tight" role="alert">
+            {pickMsg}
+          </p>
+        )}
+        <Text label="Extra allowed hosts" value={agent.extra_allowed_hosts} onChange={(v) => set({ extra_allowed_hosts: v })} placeholder="api.example.com, *.pypi.org" mono error={hostsError(agent.extra_allowed_hosts)} help="Hosts this agent may reach besides the task's, separated by commas." />
+        {offerCustom && <KvRows label="Custom options" rows={agent.custom} onChange={(custom) => set({ custom })} keyPlaceholder="option" valuePlaceholder='value or JSON, e.g. 3 or {"a":1}' />}
+        <KvRows label="Environment variables" rows={agent.env} onChange={(env) => set({ env })} valuePlaceholder="value or ${HOST_VAR}" keyError={envKeyError} help="Secrets are written to config.json as ${KEY} templates or redacted." />
       </Section>
     </div>
   );
@@ -613,84 +632,118 @@ function AgentCard({ index, agent, agents, specs, removable, onChange, onRemove 
 
 // ---------------------------------------------------------------- environment
 
+const CLEANUP: { value: Cleanup; label: string; help: string }[] = [
+  { value: "remove", label: "Remove its containers, built images and volumes", help: "Frees the most disk space." },
+  { value: "keep-images", label: "Remove its containers, keep the images", help: "The next run of the same task starts faster." },
+  { value: "keep", label: "Stop its containers and keep them", help: "To look inside with docker afterwards; they use disk until you remove them." },
+];
+
+/** Settings hbench saves in config.yaml but doesn't act on yet (JobConfig::unread_settings in src/config.rs). */
+const UNREAD = "Saved in config.yaml; hbench doesn't act on it yet.";
+
 function EnvSection({ draft, up, opts }: { draft: Draft; up: Up; opts: RunOptions }) {
   const e = draft.env;
+  const cleanup = cleanupOf(e);
   const overrides = [e.override_cpus && `${e.override_cpus} CPU`, e.override_memory_mb && `${e.override_memory_mb} MB`, e.override_gpus && `${e.override_gpus} GPU`].filter(Boolean);
-  const summary = [e.type, e.force_build && "rebuild", !e.delete && "keep env", ...overrides].filter(Boolean).join(" · ");
+  const summary = [e.type, e.force_build && "rebuild", cleanup === "keep" ? "keep containers" : cleanup === "keep-images" && "keep images", ...overrides].filter(Boolean).join(" · ");
   const policies = opts.resource_modes.length ? opts.resource_modes : ["auto"];
+  const otherKwargs = otherEnvKwargs(e.kwargs);
   return (
     <Section title="Environment & resources" summary={summary}>
-      <Select label="Environment" value={e.type} onChange={(v) => up((d) => void (d.env.type = v))} options={e.type === "docker" ? ["docker"] : ["docker", e.type]} help={e.type === "docker" ? "Sandbox each trial in a Docker container." : <span className="run-warn">hbench runs docker only; this type fails validation.</span>} />
-      <div className="run-checks">
-        <Check label="Force rebuild the image" checked={e.force_build} onChange={(v) => up((d) => void (d.env.force_build = v))} />
-        <Check label="Delete the environment after each trial" checked={e.delete} onChange={(v) => up((d) => void (d.env.delete = v))} />
-      </div>
+      <Select label="Environment" value={e.type} onChange={(v) => up((d) => void (d.env.type = v))} options={e.type === "docker" ? ["docker"] : ["docker", e.type]} help={e.type === "docker" ? "Each trial runs in its own Docker container." : <span className="run-warn">hbench runs docker only; this type fails validation.</span>} />
+      <Check label="Rebuild each task's image, even if one is already built" checked={e.force_build} onChange={(v) => up((d) => void (d.env.force_build = v))} />
+      <Choice
+        label="When a trial ends"
+        value={cleanup}
+        onChange={(c) =>
+          up((d) => {
+            const next = withCleanup(d.env, c);
+            d.env.delete = next.delete;
+            d.env.kwargs = next.kwargs;
+          })
+        }
+        options={CLEANUP}
+      />
       <div className="run-row run-row--4">
-        <Num label="CPUs" value={e.override_cpus} onChange={(v) => up((d) => void (d.env.override_cpus = v))} placeholder="task" error={numError(e.override_cpus, { int: true, min: 1 })} />
-        <Num label="Memory (MB)" value={e.override_memory_mb} onChange={(v) => up((d) => void (d.env.override_memory_mb = v))} placeholder="task" error={numError(e.override_memory_mb, { int: true, min: 1 })} />
-        <Num label="Storage (MB)" value={e.override_storage_mb} onChange={(v) => up((d) => void (d.env.override_storage_mb = v))} placeholder="task" error={numError(e.override_storage_mb, { int: true, min: 1 })} />
-        <Num label="GPUs" value={e.override_gpus} onChange={(v) => up((d) => void (d.env.override_gpus = v))} placeholder="task" error={numError(e.override_gpus, { int: true, min: 0 })} />
+        <Num label="CPUs" value={e.override_cpus} onChange={(v) => up((d) => void (d.env.override_cpus = v))} placeholder="the task's" min={1} step="1" error={numError(e.override_cpus, { int: true, min: 1 })} />
+        <Num label="Memory (MB)" value={e.override_memory_mb} onChange={(v) => up((d) => void (d.env.override_memory_mb = v))} placeholder="the task's" min={256} step="256" error={numError(e.override_memory_mb, { int: true, min: 256 })} />
+        <Num label="Storage (MB)" value={e.override_storage_mb} onChange={(v) => up((d) => void (d.env.override_storage_mb = v))} placeholder="the task's" min={256} step="256" error={numError(e.override_storage_mb, { int: true, min: 256 })} help={UNREAD} />
+        <Num label="GPUs" value={e.override_gpus} onChange={(v) => up((d) => void (d.env.override_gpus = v))} placeholder="the task's" min={0} step="1" error={numError(e.override_gpus, { int: true, min: 0 })} />
       </div>
       <div className="run-row">
-        <Select label="CPU policy" value={e.cpu_policy} onChange={(v) => up((d) => void (d.env.cpu_policy = v))} options={policies} />
-        <Select label="Memory policy" value={e.memory_policy} onChange={(v) => up((d) => void (d.env.memory_policy = v))} options={policies} />
+        <Select label="CPU limit policy" value={e.cpu_policy} onChange={(v) => up((d) => void (d.env.cpu_policy = v))} options={policies} help={UNREAD} />
+        <Select label="Memory limit policy" value={e.memory_policy} onChange={(v) => up((d) => void (d.env.memory_policy = v))} options={policies} help={UNREAD} />
       </div>
-      <Text label="Extra allowed hosts" value={e.extra_allowed_hosts} onChange={(v) => up((d) => void (d.env.extra_allowed_hosts = v))} placeholder="registry.npmjs.org, *.github.com" mono help="Comma-separated; applies to every trial." />
-      <Area label="Environment kwargs (JSON)" value={e.kwargs} onChange={(v) => up((d) => void (d.env.kwargs = v))} placeholder='{"keep_containers": true}' error={jsonError(e.kwargs, true)} />
-      <KvRows label="Environment variables" rows={e.env} onChange={(env) => up((d) => void (d.env.env = env))} />
+      <Text label="Extra allowed hosts" value={e.extra_allowed_hosts} onChange={(v) => up((d) => void (d.env.extra_allowed_hosts = v))} placeholder="registry.npmjs.org, *.github.com" mono error={hostsError(e.extra_allowed_hosts)} help="Hosts every trial may reach besides the task's, separated by commas." />
+      {otherKwargs.length > 0 && (
+        <Area label="Other environment settings (JSON)" value={e.kwargs} onChange={(v) => up((d) => void (d.env.kwargs = v))} error={jsonError(e.kwargs, true)} help={`hbench reads only keep_containers (set above); it ignores ${otherKwargs.join(", ")}.`} />
+      )}
+      <KvRows label="Environment variables" rows={e.env} onChange={(env) => up((d) => void (d.env.env = env))} keyError={envKeyError} help="Set inside every trial's container." />
     </Section>
   );
 }
 
 // ---------------------------------------------------------------- job, retries, verifier
 
-function JobSection({ draft, up, jobNameServerError }: { draft: Draft; up: Up; jobNameServerError?: string }) {
+function JobSection({ draft, up, opts, jobNameServerError }: { draft: Draft; up: Up; opts: RunOptions; jobNameServerError?: string }) {
   const j = draft.job;
   const r = draft.retry;
   const v = draft.verifier;
-  const jobSummary = [j.job_name || "auto name", `${j.n_attempts || 1}× attempts`, `${j.n_concurrent_trials || 4} concurrent`, j.debug && "debug", j.install_only && "install only"].filter(Boolean).join(" · ");
+  const jobSummary = [j.job_name || "named by date", `${j.n_attempts || 1} attempt${j.n_attempts === "1" || !j.n_attempts ? "" : "s"} per task`, `${j.n_concurrent_trials || 4} at a time`, j.install_only && "install only"].filter(Boolean).join(" · ");
+  const sameAsAbove = j.timeout_multiplier.trim() || "1";
   return (
     <>
-      <Section title="Job settings" summary={jobSummary} open={!!jobNameServerError}>
-        <Text label="Job name" value={j.job_name} onChange={(x) => up((d) => void (d.job.job_name = x))} placeholder="auto (timestamp)" mono error={jobNameServerError} help="Folder name under the jobs dir." />
+      <Section title="Run settings" summary={jobSummary} open={!!jobNameServerError || !!jobNameError(j.job_name)}>
+        <Text label="Run name" value={j.job_name} onChange={(x) => up((d) => void (d.job.job_name = x))} placeholder="e.g. opus-vs-gpt-insurance" mono error={jobNameServerError ?? jobNameError(j.job_name)} help="Names the run's folder. Blank: the date and time." />
         <div className="run-row">
-          <Num label="Attempts per trial" value={j.n_attempts} onChange={(x) => up((d) => void (d.job.n_attempts = x))} error={numError(j.n_attempts, { int: true, min: 1 })} />
-          <Num label="Concurrent trials" value={j.n_concurrent_trials} onChange={(x) => up((d) => void (d.job.n_concurrent_trials = x))} error={numError(j.n_concurrent_trials, { int: true, min: 1 })} />
-          <Num label="Timeout multiplier" value={j.timeout_multiplier} onChange={(x) => up((d) => void (d.job.timeout_multiplier = x))} step="any" error={numError(j.timeout_multiplier, { min: 0 })} help="Scales every timeout." />
+          <Num label="Attempts per task" value={j.n_attempts} onChange={(x) => up((d) => void (d.job.n_attempts = x))} min={1} step="1" error={numError(j.n_attempts, { int: true, min: 1 })} help="Each agent tries every task this many times." />
+          <Num label="Trials at a time" value={j.n_concurrent_trials} onChange={(x) => up((d) => void (d.job.n_concurrent_trials = x))} min={1} step="1" error={numError(j.n_concurrent_trials, { int: true, min: 1 })} help="Containers running at once." />
+          <Num label="Time limit ×" value={j.timeout_multiplier} onChange={(x) => up((d) => void (d.job.timeout_multiplier = x))} min={0} step="0.5" error={numError(j.timeout_multiplier, { min: 0 })} help="Multiplies every time limit: 2 doubles them." />
         </div>
         <div className="run-row run-row--4">
-          <Num label="Agent ×" value={j.agent_timeout_multiplier} onChange={(x) => up((d) => void (d.job.agent_timeout_multiplier = x))} placeholder="1" step="any" error={numError(j.agent_timeout_multiplier, { min: 0 })} />
-          <Num label="Verifier ×" value={j.verifier_timeout_multiplier} onChange={(x) => up((d) => void (d.job.verifier_timeout_multiplier = x))} placeholder="1" step="any" error={numError(j.verifier_timeout_multiplier, { min: 0 })} />
-          <Num label="Agent setup ×" value={j.agent_setup_timeout_multiplier} onChange={(x) => up((d) => void (d.job.agent_setup_timeout_multiplier = x))} placeholder="1" step="any" error={numError(j.agent_setup_timeout_multiplier, { min: 0 })} />
-          <Num label="Env build ×" value={j.environment_build_timeout_multiplier} onChange={(x) => up((d) => void (d.job.environment_build_timeout_multiplier = x))} placeholder="1" step="any" error={numError(j.environment_build_timeout_multiplier, { min: 0 })} />
+          <Num label="Agent run ×" value={j.agent_timeout_multiplier} onChange={(x) => up((d) => void (d.job.agent_timeout_multiplier = x))} placeholder={sameAsAbove} min={0} step="0.5" error={numError(j.agent_timeout_multiplier, { min: 0 })} />
+          <Num label="Checks ×" value={j.verifier_timeout_multiplier} onChange={(x) => up((d) => void (d.job.verifier_timeout_multiplier = x))} placeholder={sameAsAbove} min={0} step="0.5" error={numError(j.verifier_timeout_multiplier, { min: 0 })} />
+          <Num label="Agent install ×" value={j.agent_setup_timeout_multiplier} onChange={(x) => up((d) => void (d.job.agent_setup_timeout_multiplier = x))} placeholder={sameAsAbove} min={0} step="0.5" error={numError(j.agent_setup_timeout_multiplier, { min: 0 })} />
+          <Num label="Image build ×" value={j.environment_build_timeout_multiplier} onChange={(x) => up((d) => void (d.job.environment_build_timeout_multiplier = x))} placeholder={sameAsAbove} min={0} step="0.5" error={numError(j.environment_build_timeout_multiplier, { min: 0 })} />
         </div>
+        <p className="field__help run-note-tight">One step's time limit ×; blank uses Time limit × above.</p>
         <div className="run-checks">
-          <Check label="Debug logging" checked={j.debug} onChange={(x) => up((d) => void (d.job.debug = x))} />
-          <Check label="Install only (skip the agent run and verifier)" checked={j.install_only} onChange={(x) => up((d) => void (d.job.install_only = x))} />
+          <Check label="Install only: set up the agent, skip the run and the checks" checked={j.install_only} onChange={(x) => up((d) => void (d.job.install_only = x))} />
+          <Check label="Debug logging" help={UNREAD} checked={j.debug} onChange={(x) => up((d) => void (d.job.debug = x))} />
         </div>
-        <Area label="Extra instructions" value={j.extra_instructions} onChange={(x) => up((d) => void (d.job.extra_instructions = x))} placeholder="One per line; appended to every task instruction." />
-        <Area label="Extra instruction files" value={j.extra_instruction_paths} onChange={(x) => up((d) => void (d.job.extra_instruction_paths = x))} placeholder="./notes/style.md" rows={2} />
+        <Area label="Extra instructions" value={j.extra_instructions} onChange={(x) => up((d) => void (d.job.extra_instructions = x))} placeholder="Answer in English." help="One per line; added to every task's instruction." />
+        <Area label="Extra instruction files" value={j.extra_instruction_paths} onChange={(x) => up((d) => void (d.job.extra_instruction_paths = x))} placeholder="/path/to/style.md" rows={2} help="Files on this machine, one full path per line; their text is added to every task's instruction." />
       </Section>
       <Section title="Retries" summary={Number(r.max_retries) > 0 ? `up to ${r.max_retries}` : "off"}>
         <div className="run-row">
-          <Num label="Max retries" value={r.max_retries} onChange={(x) => up((d) => void (d.retry.max_retries = x))} error={numError(r.max_retries, { int: true, min: 0 })} help="Per trial, on errors not excluded below." />
-          <Num label="Wait multiplier" value={r.wait_multiplier} onChange={(x) => up((d) => void (d.retry.wait_multiplier = x))} step="any" error={numError(r.wait_multiplier, { min: 0 })} />
+          <Num label="Max retries" value={r.max_retries} onChange={(x) => up((d) => void (d.retry.max_retries = x))} min={0} step="1" error={numError(r.max_retries, { int: true, min: 0 })} help="Per trial. 0: a failed trial isn't run again." />
+          <Num label="Wait growth ×" value={r.wait_multiplier} onChange={(x) => up((d) => void (d.retry.wait_multiplier = x))} min={0} step="0.5" error={numError(r.wait_multiplier, { min: 0 })} help="Each wait is this times the one before." />
         </div>
         <div className="run-row">
-          <Num label="Min wait (s)" value={r.min_wait_sec} onChange={(x) => up((d) => void (d.retry.min_wait_sec = x))} step="any" error={numError(r.min_wait_sec, { min: 0 })} />
-          <Num label="Max wait (s)" value={r.max_wait_sec} onChange={(x) => up((d) => void (d.retry.max_wait_sec = x))} step="any" error={numError(r.max_wait_sec, { min: 0 })} />
+          <Num label="First wait (s)" value={r.min_wait_sec} onChange={(x) => up((d) => void (d.retry.min_wait_sec = x))} min={0} step="any" error={numError(r.min_wait_sec, { min: 0 })} />
+          <Num label="Longest wait (s)" value={r.max_wait_sec} onChange={(x) => up((d) => void (d.retry.max_wait_sec = x))} min={0} step="any" error={numError(r.max_wait_sec, { min: 0 })} />
         </div>
-        <Text label="Retry only these errors" value={r.include_exceptions} onChange={(x) => up((d) => void (d.retry.include_exceptions = x))} placeholder="EnvironmentStartTimeoutError" mono help="Comma-separated; blank = any error not excluded." />
-        <Area label="Never retry these errors" value={r.exclude_exceptions} onChange={(x) => up((d) => void (d.retry.exclude_exceptions = x))} rows={3} />
+        <RetryPicker
+          off={!(Number(r.max_retries) > 0)}
+          kinds={opts.error_kinds}
+          include={r.include_exceptions}
+          exclude={r.exclude_exceptions}
+          onChange={(l) =>
+            up((d) => {
+              d.retry.include_exceptions = l.include;
+              d.retry.exclude_exceptions = l.exclude;
+            })
+          }
+        />
       </Section>
-      <Section title="Verifier" summary={v.disable ? "disabled" : [v.override_timeout_sec && `${v.override_timeout_sec}s`, "on"].filter(Boolean).join(" · ")}>
-        <Check label="Disable verification (skip running tests)" checked={v.disable} onChange={(x) => up((d) => void (d.verifier.disable = x))} />
+      <Section title="Checks (verifier)" summary={v.disable ? "off" : [v.override_timeout_sec && `${v.override_timeout_sec}s`, "on"].filter(Boolean).join(" · ")}>
+        <Check label="Skip the checks: run the agent but don't score it" checked={v.disable} onChange={(x) => up((d) => void (d.verifier.disable = x))} />
         <div className="run-row">
-          <Num label="Override timeout (s)" value={v.override_timeout_sec} onChange={(x) => up((d) => void (d.verifier.override_timeout_sec = x))} placeholder="task value" error={numError(v.override_timeout_sec, { min: 0 })} />
-          <Num label="Max timeout (s)" value={v.max_timeout_sec} onChange={(x) => up((d) => void (d.verifier.max_timeout_sec = x))} placeholder="none" error={numError(v.max_timeout_sec, { min: 0 })} />
+          <Num label="Time limit (s)" value={v.override_timeout_sec} onChange={(x) => up((d) => void (d.verifier.override_timeout_sec = x))} placeholder="the task's" min={0} step="any" error={numError(v.override_timeout_sec, { min: 0 })} help="Replaces each task's check time limit." />
+          <Num label="Longest time limit (s)" value={v.max_timeout_sec} onChange={(x) => up((d) => void (d.verifier.max_timeout_sec = x))} placeholder="no cap" min={0} step="any" error={numError(v.max_timeout_sec, { min: 0 })} help="A task's check time limit is cut to this." />
         </div>
-        <Area label="Verifier kwargs (JSON)" value={v.kwargs} onChange={(x) => up((d) => void (d.verifier.kwargs = x))} placeholder='{"key": "value"}' error={jsonError(v.kwargs, true)} />
-        <KvRows label="Environment variables" rows={v.env} onChange={(env) => up((d) => void (d.verifier.env = env))} />
+        {v.kwargs.trim() && <Area label="Checks settings (JSON)" value={v.kwargs} onChange={(x) => up((d) => void (d.verifier.kwargs = x))} error={jsonError(v.kwargs, true)} help={`From a loaded run. ${UNREAD} Clear it to drop it.`} />}
+        <KvRows label="Environment variables" rows={v.env} onChange={(env) => up((d) => void (d.verifier.env = env))} keyError={envKeyError} help="Set while the checks run." />
       </Section>
     </>
   );
