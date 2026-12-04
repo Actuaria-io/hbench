@@ -402,6 +402,7 @@ impl App {
                 ok_json(json!({
                     "agents": agents, "agent_kwargs": kwargs, "environments": ENVIRONMENTS, "resource_modes": RESOURCE_MODES,
                     "providers": providers, "suggested_models": suggested, "error_kinds": crate::env::ErrorKind::NAMES,
+                    "credentials": run_credentials(&agents),
                     "defaults": serde_json::to_value(crate::config::JobConfig::default()).unwrap_or_default(), "jobs_dir": self.folder.to_string_lossy(),
                 }))
             }
@@ -601,4 +602,27 @@ pub(super) fn pricing(model: &str) -> Res {
     ok_json(
         json!({"model_name": model, "input_cost_per_token": input, "cache_read_input_token_cost": cache, "output_cost_per_token": e.get("output_cost_per_token").cloned().unwrap_or(Value::Null)}),
     )
+}
+
+/// What New run needs to ask for a model's credentials: the env vars any one of which lets each fixed-provider agent
+/// reach its model (as the credential preflight checks them), the API key vars of each provider the pick list offers,
+/// and which of those names are set in the environment `hbench view` runs with. Names only, never a value.
+fn run_credentials(agents: &[&str]) -> Value {
+    let fixed: Map<String, Value> =
+        agents.iter().filter_map(|a| Some((a.to_string(), json!(crate::agents::installed::credential_envs(a)?)))).collect();
+    let providers: Map<String, Value> = crate::wizard::PROVIDERS
+        .iter()
+        .filter_map(|(p, _)| Some((p.to_string(), json!(crate::agents::model_connection::provider(p)?.api_key_envs))))
+        .collect();
+    let mut set: Vec<&str> = fixed
+        .values()
+        .chain(providers.values())
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|n| std::env::var(n).is_ok_and(|v| !v.trim().is_empty()))
+        .collect();
+    set.sort_unstable();
+    set.dedup();
+    json!({"agents": fixed, "providers": providers, "set": set})
 }

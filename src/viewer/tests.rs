@@ -263,6 +263,19 @@ fn run_options_carry_the_pick_lists() {
         claude.starts_with("anthropic/") && anthropic["models"].as_array().unwrap().iter().any(|m| claude.ends_with(m.as_str().unwrap()))
     );
     assert!(o["suggested_models"].get("oracle").is_none(), "an agent without a model has no suggestion");
+    // Which credentials each agent and provider takes, and which are set: names only.
+    let creds = &o["credentials"];
+    assert_eq!(creds["agents"]["claude-code"][0], "ANTHROPIC_API_KEY");
+    assert!(creds["agents"]["claude-code"].as_array().unwrap().iter().any(|n| n == "CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(creds["agents"].get("terminus-2").is_none(), "an agent that takes any provider's model has no fixed list");
+    assert_eq!(creds["providers"]["openai"][0], "OPENAI_API_KEY");
+    assert!(
+        creds["set"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n.as_str().is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')))
+    );
     let kinds: Vec<&str> = o["error_kinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(kinds.contains(&"AgentTimeoutError") && kinds.contains(&"ApiRateLimitError") && kinds.len() > 30);
     // A number option's bounds, even inside an anyOf with null.

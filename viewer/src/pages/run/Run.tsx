@@ -22,6 +22,8 @@ import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./ca
 import { useDetails } from "./details";
 import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
 import { NEW_SERVER, ServerPanel } from "./server";
+import { keyError, persistable } from "./credentials";
+import { KeyField } from "./KeyField";
 import { DownloadSection, TasksSection } from "./TaskPicker";
 import { picksByHand } from "./task-pick";
 import { openedNotice, pickFromLink, resolve, settle, useRunRequest } from "../../desktop/run-link";
@@ -45,7 +47,7 @@ export default function Run() {
   const catalog = useCatalog();
   const history = useApi<History>("/api/run/history?limit=20");
   const models = useApi<{ models: string[] }>("/api/run/models");
-  const [draft, setDraft] = useStored<Draft>("run:draft", emptyDraft());
+  const [draft, setDraft] = useStored<Draft>("run:draft", emptyDraft(), persistable);
   const [launched, setLaunched] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiError | Error | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -160,6 +162,10 @@ export default function Run() {
 
   const config = useMemo(() => toConfig(draft, specs), [draft, specs]);
   const errors = draftErrors(draft, specs);
+  for (const a of draft.agents) {
+    const e = keyError(a, options.data?.credentials);
+    if (e) errors.push(e);
+  }
   const noTasks = taskPickError(draft);
   if (draft.env.type !== "docker") errors.push("hbench runs docker environments only.");
 
@@ -591,6 +597,7 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
         )}
       </div>
       {onServer && <ServerPanel agent={agent} onChange={onChange} />}
+      <KeyField agent={agent} creds={opts.credentials} onChange={onChange} />
       <Section title={`${agent.name} options`} summary={specs.length ? (nSet ? `${nSet} set` : `${specs.length} available`) : "none declared"} open={specs.some((s) => s.required)}>
         {specs.length ? (
           <div className="run-kwargs">

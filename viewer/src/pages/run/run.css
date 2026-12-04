@@ -671,3 +671,25 @@
   height: 24px;
   font: 500 var(--text-xs) / 1 var(--font-mono);
 }
+
+/* The key an agent needs, under its model ("Anthropic API key", or found on this computer). */
+.run-key {
+  margin: 0 0 var(--space-sm);
+  min-width: 0;
+}
+.run-key--found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.run-key--found svg {
+  flex: none;
+  color: var(--color-good);
+}
+.run-key code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}

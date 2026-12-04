@@ -2,7 +2,8 @@
 
 use super::*;
 use anyhow::{Result, bail};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 impl App {
@@ -125,6 +126,8 @@ impl App {
         let work = std::env::temp_dir().join(format!("hbench-launch-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&work).map_err(|e| err(500, e.to_string()))?;
         let config_path = work.join("config.json");
+        // Secrets typed in the form reach the run through its environment; the file on disk holds only their names.
+        let secrets = move_secrets_to_env(&mut data);
         std::fs::write(&config_path, data.to_string()).map_err(|e| err(500, e.to_string()))?;
         let log_path = work.join("launch.log");
         let log = std::fs::File::create(&log_path).map_err(|e| err(500, e.to_string()))?;
@@ -135,6 +138,7 @@ impl App {
             .arg(&config_path)
             .args(["-y", "--quiet"])
             .env(crate::STOP_FILE_ENV, &stop_file)
+            .envs(&secrets)
             .stdout(log.try_clone().map_err(|e| err(500, e.to_string()))?)
             .stderr(log)
             .stdin(std::process::Stdio::null())
@@ -265,4 +269,83 @@ fn plain_folder_name(name: &str) -> bool {
     (1..=100).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+/// Replaces every secret value in a run's env maps (`agents[].env`, `environment.env`, `verifier.env`, as
+/// [`crate::config::is_sensitive_key`] names them; templates and empty values stay) with a `${VAR}` template, and
+/// returns the vars to start the run with. A secret keeps its own name unless that name is already set to another
+/// value, here or in this process's environment (which the run inherits), in which case it gets one of its own.
+fn move_secrets_to_env(data: &mut Value) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut n = 0;
+    if let Some(agents) = data.get_mut("agents").and_then(Value::as_array_mut) {
+        for env in agents.iter_mut().filter_map(|a| a.get_mut("env")?.as_object_mut()) {
+            template_secrets(env, &mut out, &mut n);
+        }
+    }
+    for section in ["environment", "verifier"] {
+        if let Some(env) = data.get_mut(section).and_then(|s| s.get_mut("env")).and_then(Value::as_object_mut) {
+            template_secrets(env, &mut out, &mut n);
+        }
+    }
+    out
+}
+
+fn template_secrets(env: &mut Map<String, Value>, out: &mut BTreeMap<String, String>, n: &mut usize) {
+    for (k, v) in env.iter_mut() {
+        let Some(value) = v.as_str().map(str::to_string) else { continue };
+        if value.is_empty() || (value.starts_with("${") && value.ends_with('}')) || !crate::config::is_sensitive_key(k) {
+            continue;
+        }
+        let taken = |out: &BTreeMap<String, String>, name: &str| match out.get(name) {
+            Some(x) => *x != value,
+            None => std::env::var(name).is_ok_and(|x| x != value),
+        };
+        let mut name = k.clone();
+        while taken(out, &name) {
+            *n += 1;
+            name = format!("HBENCH_SECRET_{n}");
+        }
+        out.insert(name.clone(), value);
+        *v = Value::String(format!("${{{name}}}"));
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn secrets_leave_the_launch_config_for_the_run_environment() {
+        let mut data = json!({
+            "agents": [
+                {"name": "claude-code", "env": {"ANTHROPIC_API_KEY": "sk-typed-1", "DEBUG": "1", "OPENAI_API_KEY": "${OPENAI_API_KEY}"}},
+                {"name": "codex", "env": {"ANTHROPIC_API_KEY": "sk-typed-2", "OPENAI_API_KEY": ""}},
+                {"name": "oracle"}
+            ],
+            "environment": {"env": {"GH_TOKEN": "ghp-typed", "LANG": "C"}},
+            "verifier": {"env": {"HBENCH_TEST_ONLY_SECRET_NOT_SET_ANYWHERE_KEY": "v1"}}
+        });
+        let env = move_secrets_to_env(&mut data);
+        let text = data.to_string();
+        for secret in ["sk-typed-1", "sk-typed-2", "ghp-typed", "v1"] {
+            assert!(!text.contains(&format!("\"{secret}\"")), "{secret} is still in the config: {text}");
+        }
+        // Templates, empty values and names that hold no secret stay as typed.
+        assert_eq!(data["agents"][0]["env"]["DEBUG"], "1");
+        assert_eq!(data["agents"][0]["env"]["OPENAI_API_KEY"], "${OPENAI_API_KEY}");
+        assert_eq!(data["agents"][1]["env"]["OPENAI_API_KEY"], "");
+        assert_eq!(data["environment"]["env"]["LANG"], "C");
+        // Each template resolves to what was typed, two different values under one name included.
+        let resolve = |v: &Value| env[v.as_str().unwrap().trim_start_matches("${").trim_end_matches('}')].clone();
+        assert_eq!(resolve(&data["agents"][0]["env"]["ANTHROPIC_API_KEY"]), "sk-typed-1");
+        assert_eq!(resolve(&data["agents"][1]["env"]["ANTHROPIC_API_KEY"]), "sk-typed-2");
+        assert_ne!(data["agents"][0]["env"]["ANTHROPIC_API_KEY"], data["agents"][1]["env"]["ANTHROPIC_API_KEY"]);
+        assert_eq!(resolve(&data["environment"]["env"]["GH_TOKEN"]), "ghp-typed");
+        assert_eq!(resolve(&data["verifier"]["env"]["HBENCH_TEST_ONLY_SECRET_NOT_SET_ANYWHERE_KEY"]), "v1");
+        assert_eq!(
+            data["verifier"]["env"]["HBENCH_TEST_ONLY_SECRET_NOT_SET_ANYWHERE_KEY"],
+            "${HBENCH_TEST_ONLY_SECRET_NOT_SET_ANYWHERE_KEY}"
+        );
+    }
 }

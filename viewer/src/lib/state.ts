@@ -30,8 +30,9 @@ export function useUrlState() {
   return { params, get, all, set };
 }
 
-/** localStorage-backed state (column visibility, view toggles). */
-export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+/** localStorage-backed state (column visibility, view toggles). `persist` picks what of a value is written (the
+ * whole value by default): the state keeps all of it, the next visit starts from what was written. */
+export function useStored<T>(key: string, initial: T, persist: (v: T) => T = (v) => v): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     try {
       const s = localStorage.getItem(`hb:${key}`);
@@ -43,7 +44,7 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   const set = useCallback(
     (x: T) => {
       setV(x);
-      localStorage.setItem(`hb:${key}`, JSON.stringify(x));
+      localStorage.setItem(`hb:${key}`, JSON.stringify(persist(x)));
     },
     [key],
   );
