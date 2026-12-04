@@ -177,7 +177,7 @@ jobs:
         run: npm run build
       - name: Run the desktop link and New run checks
         run: |
-          for check in desktop/install-view desktop/run-link desktop/folder-pick pages/run/task-pick pages/run/pick ui/combobox; do
+          for check in desktop/install-view desktop/run-link desktop/folder-pick pages/run/task-pick pages/run/pick pages/run/credentials ui/combobox; do
             name="$(basename "$check")"
             npx --no-install rolldown "src/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$name.check.mjs"
             node "$RUNNER_TEMP/$name.check.mjs"

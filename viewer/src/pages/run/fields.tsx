@@ -1,6 +1,7 @@
 // Form controls for the launcher: label above, helper below (reserved height), error replaces helper after blur.
 import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
 import * as Icon from "../../ui/icons";
+import { isSecretName } from "./credentials";
 import { Picker } from "../../ui/Combobox";
 import type { KwargSpec } from "../../lib/types";
 import { kwargError, type KV } from "./form";
@@ -133,7 +134,7 @@ export function KvRows({ label, rows, onChange, keyPlaceholder = "KEY", valuePla
           <Fragment key={i}>
             <div className="run-kv__row">
               <input className="input input--mono" aria-label={`${label} key ${i + 1}`} aria-invalid={bad ? true : undefined} aria-describedby={bad ? `${id}-${i}` : undefined} placeholder={keyPlaceholder} value={r.k} onChange={(e) => set(i, { k: e.target.value })} />
-              <input className="input input--mono" aria-label={`${label} value ${i + 1}`} placeholder={valuePlaceholder} value={r.v} onChange={(e) => set(i, { v: e.target.value })} />
+              <input className="input input--mono" type={isSecretName(r.k) && !r.v.trim().startsWith("${") ? "password" : "text"} autoComplete="off" aria-label={`${label} value ${i + 1}`} placeholder={valuePlaceholder} value={r.v} onChange={(e) => set(i, { v: e.target.value })} />
               <button type="button" className="btn btn--ghost btn--icon" aria-label={`Remove ${r.k || "row"}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
                 <Icon.Close size={13} />
               </button>

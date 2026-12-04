@@ -321,6 +321,18 @@ export interface RunOptions {
   error_kinds: string[];
   defaults: Obj;
   jobs_dir: string;
+  /** Which key each agent needs, and which are set where `hbench view` runs: names only, never a value. */
+  credentials: RunCredentials;
+}
+
+/** `credentials` of `GET /api/run/options` (src/viewer/jobs.rs run_credentials). */
+export interface RunCredentials {
+  /** Fixed-provider agents: the env vars any one of which lets the agent run, as hbench's preflight checks them. */
+  agents: Record<string, string[]>;
+  /** Each provider the model pick list offers: its API key vars. */
+  providers: Record<string, string[]>;
+  /** Which of those names are set (non-empty) in the environment `hbench view` runs with. */
+  set: string[];
 }
 
 /** A domain tile of the dataset catalog (`/api/run/catalog`). */
