@@ -39,6 +39,8 @@ export function KeyField({ agent, creds, onChange }: { agent: AgentDraft; creds?
     if (toSubscription) env = withEnv(env, SUBSCRIPTION.force, "1");
     setEnv(env);
   };
+  // A loaded run keeps only a hidden copy of its key: say so, without blocking anything.
+  const hidden = src.kind === "missing" && src.redacted ? "The run you loaded kept no key: type it again if the agent needs one. " : "";
   const help = (
     <>
       {subscription ? (
@@ -54,6 +56,7 @@ export function KeyField({ agent, creds, onChange }: { agent: AgentDraft; creds?
           .{" "}
         </>
       ) : null}
+      {hidden}
       {ONLY_THIS_RUN}
       {agent.name === "claude-code" && (
         <>
@@ -80,26 +83,18 @@ export function KeyField({ agent, creds, onChange }: { agent: AgentDraft; creds?
       )}
     </>
   );
-  const error =
-    src.kind === "missing" && src.redacted
-      ? "The run you loaded kept no key: type it again."
-      : value.trim() && isRedacted(value)
-        ? "This is a hidden copy of a key, not the key: type it again."
-        : undefined;
   return (
     <div className="run-key">
       <Text
         label={info.label}
-        required={need.required}
         type="password"
         value={isRedacted(value) ? "" : value}
         onChange={(v) => setEnv(withEnv(agent.env, name, v.trim()))}
-        placeholder={subscription ? "sk-ant-oat…" : need.required ? "Paste your key" : "Paste your key, if the model needs one"}
+        placeholder={subscription ? "sk-ant-oat… (optional)" : "Paste your key (optional)"}
         mono
         autoComplete="off"
         spellCheck={false}
         help={help}
-        error={error}
       />
     </div>
   );

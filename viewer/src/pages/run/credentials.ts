@@ -37,10 +37,8 @@ export const keyInfo = (name: string) => KEYS[name] ?? { label: name };
 const KEYLESS = new Set(["ollama"]);
 
 export interface KeyNeed {
-  /** Any one of these lets the agent run; the first is the one the form asks for. */
+  /** Any one of these lets the agent run; the first is the one the form asks for. Typing one is optional. */
   names: string[];
-  /** The agent can't start without one: hbench's preflight refuses it. Otherwise only its trials would fail. */
-  required: boolean;
 }
 
 /** The key an agent needs for its model, or null when it needs none the form can name (no model, a self-hosted
@@ -48,10 +46,10 @@ export interface KeyNeed {
 export function keyNeed(a: AgentDraft, creds: RunCredentials | undefined): KeyNeed | null {
   if (!creds || !a.name || !takesModel(a.name) || a.server) return null;
   const fixed = creds.agents[a.name];
-  if (fixed?.length) return { names: fixed, required: true };
+  if (fixed?.length) return { names: fixed };
   const provider = a.model.includes("/") ? a.model.split("/")[0].trim() : "";
   const names = creds.providers[provider];
-  return names?.length && !KEYLESS.has(provider) ? { names, required: false } : null;
+  return names?.length && !KEYLESS.has(provider) ? { names } : null;
 }
 
 const typed = (env: KV[], name: string) => env.find((x) => x.k.trim() === name)?.v ?? "";
@@ -89,15 +87,6 @@ export function withEnv(env: KV[], name: string, value: string): KV[] {
 
 /** Whether the agent uses a Claude subscription token rather than an API key. */
 export const usesSubscription = (a: AgentDraft) => usable(typed(a.env, SUBSCRIPTION.token)) || typed(a.env, SUBSCRIPTION.force).trim() !== "";
-
-/** The error that keeps an agent from starting, if any: a required key that is neither typed nor set here. */
-export function keyError(a: AgentDraft, creds: RunCredentials | undefined): string | undefined {
-  const need = keyNeed(a, creds);
-  if (!need?.required || !creds) return undefined;
-  const src = keySource(a, need, creds);
-  if (src.kind !== "missing") return undefined;
-  return usesSubscription(a) ? `${a.name} needs a Claude subscription token.` : `${a.name} needs an ${keyInfo(need.names[0]).label}.`;
-}
 
 /** The draft as the browser keeps it between visits: rows holding a secret left out, `${VAR}` templates kept. A
  * key is typed again after the page is reloaded rather than sitting in localStorage. A row is dropped, not emptied:

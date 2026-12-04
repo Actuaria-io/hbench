@@ -1,6 +1,6 @@
 // Checks for credentials.ts (not bundled): `npx tsx src/pages/run/credentials.check.ts` from viewer/.
 import type { RunCredentials } from "../../lib/types";
-import { isRedacted, keyError, keyNeed, keySource, persistable, usesSubscription, withEnv } from "./credentials";
+import { isRedacted, keyNeed, keySource, persistable, usesSubscription, withEnv } from "./credentials";
 import { emptyDraft, newAgent } from "./form";
 
 const check = (ok: boolean, what: string) => {
@@ -15,9 +15,8 @@ const creds: RunCredentials = {
 const agent = (name: string, model = "", env: { k: string; v: string }[] = []) => ({ ...newAgent(name), model, env });
 
 // What each agent needs.
-check(keyNeed(agent("claude-code", "anthropic/claude-opus-5-5"), creds)?.required === true, "claude-code's key is required");
+check(keyNeed(agent("claude-code", "anthropic/claude-opus-5-5"), creds)?.names[0] === "ANTHROPIC_API_KEY", "claude-code asks for its key");
 check(keyNeed(agent("terminus-2", "openai/gpt-6-luna"), creds)?.names[0] === "OPENAI_API_KEY", "a provider model asks for its provider's key");
-check(keyNeed(agent("terminus-2", "openai/gpt-6-luna"), creds)?.required === false, "and does not block the run");
 check(keyNeed(agent("terminus-2", "ollama/llama3"), creds) === null, "a local Ollama needs no key");
 check(keyNeed(agent("oracle"), creds) === null, "an agent without a model needs no key");
 check(keyNeed({ ...agent("terminus-2", "my-model"), server: { url: "http://localhost:8000", key: "", served_by: "" } }, creds) === null, "a self-hosted server has its own key field");
@@ -27,13 +26,10 @@ check(keyNeed(agent("claude-code"), undefined) === null, "nothing is asked befor
 const cc = (env: { k: string; v: string }[]) => agent("claude-code", "anthropic/claude-opus-5-5", env);
 const need = keyNeed(cc([]), creds)!;
 check(keySource(cc([]), need, creds).kind === "missing", "no key anywhere");
-check(keyError(cc([]), creds) === "claude-code needs an Anthropic API key.", "and the run is blocked");
 check(keySource(cc([{ k: "ANTHROPIC_API_KEY", v: "sk-ant-1" }]), need, creds).kind === "typed", "a typed key");
-check(keyError(cc([{ k: "ANTHROPIC_API_KEY", v: "sk-ant-1" }]), creds) === undefined, "lets the run start");
 check(keySource(cc([{ k: "CLAUDE_CODE_OAUTH_TOKEN", v: "sk-ant-oat-1" }]), need, creds).kind === "typed", "any accepted variable counts");
 const onComputer = { ...creds, set: ["ANTHROPIC_API_KEY"] };
 check(keySource(cc([]), need, onComputer).kind === "computer", "a key set on this computer");
-check(keyError(cc([]), onComputer) === undefined, "lets the run start");
 check(keySource(cc([{ k: "ANTHROPIC_API_KEY", v: "${MY_KEY}" }]), need, creds).kind === "missing", "a template whose variable is not set is no key");
 check(keySource(cc([{ k: "ANTHROPIC_API_KEY", v: "${ANTHROPIC_API_KEY}" }]), need, onComputer).kind === "typed", "a template whose variable is set is one");
 const loaded = keySource(cc([{ k: "ANTHROPIC_API_KEY", v: "sk-a****xyz" }]), need, creds);
@@ -43,7 +39,6 @@ check(isRedacted("****") && isRedacted("sk-a****xyz") && !isRedacted("sk-ant-api
 // A Claude subscription instead of an API key.
 const sub = cc([{ k: "CLAUDE_FORCE_OAUTH", v: "1" }]);
 check(usesSubscription(sub), "the subscription switch");
-check(keyError(sub, creds) === "claude-code needs a Claude subscription token.", "asks for the token");
 
 // Editing the rows.
 const rows = [{ k: "A", v: "1" }, { k: "ANTHROPIC_API_KEY", v: "old" }, { k: "B", v: "2" }];
