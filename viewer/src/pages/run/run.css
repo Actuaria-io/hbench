@@ -576,6 +576,7 @@
 }
 .run-pick-error {
   color: var(--color-bad);
+}
 
 /* The model pick list, and the typed name under it when "Other model…" is picked. */
 .run-model {
