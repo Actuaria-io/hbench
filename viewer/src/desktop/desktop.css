@@ -1051,3 +1051,15 @@ button.dk-status__item:focus-visible {
   margin: 10px 0 0;
   font-size: var(--text-xs);
 }
+/* A tab being dragged along the strip to reorder it. */
+.dk-tabs[data-dragging] {
+  cursor: grabbing;
+}
+.dk-tabs[data-dragging] .dk-tab {
+  cursor: grabbing;
+}
+.dk-tab[data-dragging] {
+  color: var(--color-ink);
+  background: var(--dk-row-hover);
+  box-shadow: inset 0 0 0 1px var(--color-rule-2);
+}

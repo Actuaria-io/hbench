@@ -1,6 +1,6 @@
 // Desktop (Actuaria) chrome: activity bar, explorer side bar, editor tabs with breadcrumbs, status bar.
 // Replaces the web top bar when the viewer runs inside the desktop app; pages render unchanged in the editor area.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import * as Icon from "../ui/icons";
 import { useApi, useBusy } from "../lib/api";
@@ -107,7 +107,64 @@ function useTabs() {
     },
     [tabs, active, navigate],
   );
-  return { tabs, active: empty ? "" : active, empty, close, closeOthers, step };
+  /** Puts tab `key` at index `to` of the strip. */
+  const move = useCallback((key: string, to: number) => {
+    setTabs((ts) => {
+      const t = ts.find((x) => x.key === key);
+      if (!t || ts[to]?.key === key) return ts;
+      const rest = ts.filter((x) => x.key !== key);
+      return [...rest.slice(0, to), t, ...rest.slice(to)];
+    });
+  }, []);
+  return { tabs, active: empty ? "" : active, empty, close, closeOthers, step, move };
+}
+
+/** Dragging a tab along the strip reorders it. Pointer events, not HTML drag and drop: the desktop webview keeps
+ * native drags for files dropped on the window. The strip, which never moves, holds the pointer capture while the
+ * tab itself moves in the DOM. */
+function useTabDrag(move: (key: string, to: number) => void) {
+  const drag = useRef<{ key: string; x: number; id: number; moved: boolean } | null>(null);
+  const [dragging, setDragging] = useState("");
+  // The click that ends a drag doesn't open the tab.
+  const justDragged = useRef(false);
+
+  const onPointerDown = (e: ReactPointerEvent, key: string) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    drag.current = { key, x: e.clientX, id: e.pointerId, moved: false };
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    const el = e.currentTarget;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - d.x) < 4) return;
+      d.moved = true;
+      el.setPointerCapture(e.pointerId);
+      setDragging(d.key);
+    }
+    // The tab goes before the first other tab whose middle is right of the pointer.
+    const others = [...el.querySelectorAll<HTMLElement>("[data-tab]")].filter((t) => t.dataset.tab !== d.key);
+    const to = others.filter((t) => {
+      const r = t.getBoundingClientRect();
+      return r.left + r.width / 2 < e.clientX;
+    }).length;
+    move(d.key, to);
+    // Near either end, the strip scrolls to reveal the tabs beyond.
+    const r = el.getBoundingClientRect();
+    if (e.clientX < r.left + 24) el.scrollLeft -= 12;
+    else if (e.clientX > r.right - 24) el.scrollLeft += 12;
+  };
+  const end = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    drag.current = null;
+    if (!d.moved) return;
+    justDragged.current = true;
+    setTimeout(() => (justDragged.current = false));
+    setDragging("");
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  return { dragging, justDragged, onPointerDown, stripProps: { onPointerMove, onPointerUp: end, onPointerCancel: end } };
 }
 
 function useSideWidth(): [number, (w: number) => void] {
@@ -166,7 +223,7 @@ export function DesktopChrome({
       return !o;
     });
   }, []);
-  const { tabs, active, empty, close, closeOthers, step } = useTabs();
+  const { tabs, active, empty, close, closeOthers, step, move } = useTabs();
   const where = describe(loc.pathname);
   const busy = useBusy();
   const [collapseAll, setCollapseAll] = useState(0);
@@ -211,6 +268,8 @@ export function DesktopChrome({
     const later = setTimeout(show, 220);
     return () => clearTimeout(later);
   }, [active, tabs.length]);
+
+  const tabDrag = useTabDrag(move);
 
   // A short fade when the editor shows another tab (opacity only: transforms would unpin sticky headers).
   const editor = useRef<HTMLElement>(null);
@@ -308,6 +367,8 @@ export function DesktopChrome({
             role="tablist"
             aria-label="Open editors"
             ref={strip}
+            data-dragging={!!tabDrag.dragging || undefined}
+            {...tabDrag.stripProps}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
             }}
@@ -321,9 +382,12 @@ export function DesktopChrome({
                   role="tab"
                   aria-selected={isActive}
                   className="dk-tab"
+                  data-tab={t.key}
                   data-active={isActive}
+                  data-dragging={tabDrag.dragging === t.key || undefined}
                   title={d.crumbs.map((c) => c.label).join(" › ")}
-                  onClick={() => navigate(t.href)}
+                  onPointerDown={(e) => tabDrag.onPointerDown(e, t.key)}
+                  onClick={() => !tabDrag.justDragged.current && navigate(t.href)}
                   onAuxClick={(e) => e.button === 1 && close(t.key)}
                 >
                   <d.icon size={14} />
