@@ -26,13 +26,13 @@ Run coding agents (Claude Code, Codex, Gemini CLI and more) on benchmark tasks, 
 You need Docker, on Linux, macOS or Windows.
 
 ```bash
-curl -fsSL https://github.com/node-q/hbench/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh
 ```
 
 Later, `hbench update` installs the newest release.
 
 On Windows (experimental), download `hbench-<version>-x86_64-pc-windows-msvc.zip` from the
-[latest release](https://github.com/node-q/hbench/releases/latest) and put `hbench.exe` on your `PATH`. It needs
+[latest release](https://github.com/Actuaria-io/hbench/releases/latest) and put `hbench.exe` on your `PATH`. It needs
 Docker Desktop running Linux containers. hbench's own tests pass on Windows, but no trial has been run there
 yet. Windows files have no execute bit, so `hbench datasets pack` there marks a file executable when it starts
 with `#!`. A task with symlinks needs Developer Mode to download.
@@ -42,15 +42,15 @@ before running it, download it, read it, and verify that this repository's relea
 after v0.3.7; `gh attestation verify` needs the [GitHub CLI](https://cli.github.com)):
 
 ```bash
-curl -fsSLO https://github.com/node-q/hbench/releases/latest/download/install.sh
-curl -fsSLO https://github.com/node-q/hbench/releases/latest/download/SHA256SUMS
+curl -fsSLO https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh
+curl -fsSLO https://github.com/Actuaria-io/hbench/releases/latest/download/SHA256SUMS
 grep ' install.sh$' SHA256SUMS | sha256sum -c    # macOS: shasum -a 256 -c
-gh attestation verify install.sh --repo node-q/hbench
+gh attestation verify install.sh --repo Actuaria-io/hbench
 less install.sh
 sh install.sh
 ```
 
-The release archives verify the same way: `gh attestation verify hbench-<version>-<target>.tar.gz --repo node-q/hbench`.
+The release archives verify the same way: `gh attestation verify hbench-<version>-<target>.tar.gz --repo Actuaria-io/hbench`.
 
 Or build from source:
 
@@ -136,11 +136,11 @@ Apache-2.0. See [LICENSE](LICENSE).
 ## Contributors and contact
 
 hbench is built and maintained by [node-q](https://nodeq.tech). See the
-[contributors graph](https://github.com/node-q/hbench/graphs/contributors) for everyone who has contributed.
+[contributors graph](https://github.com/Actuaria-io/hbench/graphs/contributors) for everyone who has contributed.
 
 - Questions and help: [#support on Discord](https://discord.gg/5b6wCn5sEK)
 - New releases: [#announcements on Discord](https://discord.gg/dEvy6DCMTn)
-- Bugs and feature requests: [GitHub issues](https://github.com/node-q/hbench/issues)
+- Bugs and feature requests: [GitHub issues](https://github.com/Actuaria-io/hbench/issues)
 - The full reference: [docs/REFERENCE.md](docs/REFERENCE.md)
 - Adding an agent: [docs/ADDING_AN_AGENT.md](docs/ADDING_AN_AGENT.md)
 - Making a release (Actions → Release → Run workflow → pick bump → approve): [docs/RELEASING.md](docs/RELEASING.md)

@@ -22,14 +22,14 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const FIRST_CHECK: Duration = Duration::from_secs(8);
 const EVERY: Duration = Duration::from_secs(4 * 60 * 60);
-const RELEASES: &str = "https://github.com/node-q/hbench/releases";
+const RELEASES: &str = "https://github.com/Actuaria-io/hbench/releases";
 /// Per feed: a feed that hangs must not hold back the other one. Downloads have no time limit.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// The beta channel's feed: the fixed release `beta-channel`, whose latest.json release.yml replaces after a beta or
 /// stable release newer than the version there. It can be behind stable (when that job failed), so the app reads
 /// both. Its updates are signed with the same key as stable's.
-const BETA_FEED: &str = "https://github.com/node-q/hbench/releases/download/beta-channel/latest.json";
-const STABLE_FEED: &str = "https://github.com/node-q/hbench/releases/latest/download/latest.json";
+const BETA_FEED: &str = "https://github.com/Actuaria-io/hbench/releases/download/beta-channel/latest.json";
+const STABLE_FEED: &str = "https://github.com/Actuaria-io/hbench/releases/latest/download/latest.json";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// What the page shows.
