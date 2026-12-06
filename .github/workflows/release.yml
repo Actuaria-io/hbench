@@ -6,17 +6,17 @@ name: Release build
 # merge it, then git tag vX.Y.Z on the merge commit and git push origin vX.Y.Z. See docs/RELEASING.md.
 #
 # Each build job builds one binary on a GitHub-hosted runner, with no secrets and a read-only
-# token, and attests its archive's build provenance. The ci job waits for ci.yml's run on the
+# token. The ci job waits for ci.yml's run on the
 # tagged commit, so only a commit that passed CI on master is released. Only the publish job
-# can write: it attests install.sh and SHA256SUMS and creates this repo's release, with the tagged
+# can write: it writes SHA256SUMS and creates this repo's release, with the tagged
 # commit's scripts/install.sh beside the archives, so `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh` installs the latest release.
 #
 # Windows gets hbench.exe in a .zip (build-windows) and the app's installer (desktop-windows). Both
-# are attested but not Authenticode-signed, so SmartScreen warns on first run. Like the desktop
+# are not Authenticode-signed, so SmartScreen warns on first run. Like the desktop
 # jobs, a Windows failure does not hold back the release.
 #
 # The desktop app, Actuaria Studio Essentials (desktop/), ships with the release: a .dmg per macOS architecture, and a
-# .deb and .rpm per Linux architecture (desktop-linux; unsigned, attested like the archives). The
+# .deb and .rpm per Linux architecture (desktop-linux; unsigned). The
 # desktop job builds the macOS app around that release's own hbench binary, again with no secrets.
 # desktop-sign then signs and notarizes it with Apple's tools alone. It is the only job that sees
 # the Apple credentials, which are secrets of the `release` environment:
@@ -38,8 +38,8 @@ on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   # release-start.yml starts this on the tag it creates, since a tag pushed with GITHUB_TOKEN starts no
-  # workflow. Run on anything but a v* tag on master, the build and ci jobs fail and nothing is signed,
-  # attested or published.
+  # workflow. Run on anything but a v* tag on master, the build and ci jobs fail and nothing is signed
+  # or published.
   workflow_dispatch:
 
 permissions:
@@ -101,8 +101,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       TARGET: ${{ matrix.target }}
       # ring (TLS for OCI registries) is the one dependency with C code: clang compiles it for both
@@ -145,10 +143,6 @@ jobs:
           mkdir "dist/$name"
           cp "target/$TARGET/release/hbench" README.md LICENSE "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*.tar.gz
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -162,8 +156,6 @@ jobs:
     runs-on: windows-2025
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     defaults:
       run:
         # Windows runners default to PowerShell.
@@ -192,10 +184,6 @@ jobs:
           cp "target/$TARGET/release/hbench.exe" README.md LICENSE "dist/$name/"
           (cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null)
           rm -r "dist/$name"
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*.zip
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -210,8 +198,6 @@ jobs:
     runs-on: windows-2025
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     defaults:
       run:
         shell: bash
@@ -252,10 +238,6 @@ jobs:
         run: |
           mkdir out
           cp desktop/src-tauri/target/release/bundle/nsis/*-setup.exe "out/Actuaria-Studio-Essentials-$GITHUB_REF_NAME-$TARGET-setup.exe"
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: out/Actuaria-*
       - name: Upload the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -299,7 +281,7 @@ jobs:
           path: dist
       - name: Bundle that hbench as the app's sidecar
         run: |
-          # The app runs the binary the build job attested, not a second build of it.
+          # The app runs the build job's binary, not a second build of it.
           name="hbench-$GITHUB_REF_NAME-$TARGET"
           tar -C dist -xzf "dist/$name.tar.gz"
           mkdir -p desktop/src-tauri/binaries
@@ -344,8 +326,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       TARGET: ${{ matrix.target }}
       HBENCH_TARGET: ${{ matrix.hbench }}
@@ -389,10 +369,6 @@ jobs:
           mkdir out
           cp "$bundle"/deb/*.deb "out/Actuaria-Studio-Essentials-$GITHUB_REF_NAME-$TARGET.deb"
           cp "$bundle"/rpm/*.rpm "out/Actuaria-Studio-Essentials-$GITHUB_REF_NAME-$TARGET.rpm"
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: out/Actuaria-*
       - name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -413,8 +389,6 @@ jobs:
     environment: release
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -441,12 +415,6 @@ jobs:
           tar -C app -xf "app/Actuaria-$TARGET.app.tar"
           bash src/desktop/scripts/package-macos.sh "app/Actuaria Studio Essentials.app" "dist/Actuaria-Studio-Essentials-$GITHUB_REF_NAME-$TARGET.dmg" \
             "update/Actuaria-Studio-Essentials-$GITHUB_REF_NAME-$TARGET.app.tar.gz"
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/*.dmg
-            update/*.app.tar.gz
       - name: Upload the disk image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -472,8 +440,6 @@ jobs:
     environment: release
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
@@ -520,11 +486,6 @@ jobs:
         if: env.HAS_KEY != 'true'
         run: |
           echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: this release has no latest.json, so installed apps are not offered it"
-      - name: Attest build provenance
-        if: env.HAS_KEY == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: out/latest.json
       - name: Upload the signatures and manifest
         if: env.HAS_KEY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -544,8 +505,6 @@ jobs:
     environment: release
     permissions:
       contents: write
-      id-token: write
-      attestations: write
     steps:
       - name: Download archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -577,12 +536,6 @@ jobs:
           # *.tar.gz would list the macOS update payloads twice.
           archives=(hbench-*.tar.gz)
           sha256sum -- "${archives[@]}" "${zips[@]}" "${apps[@]}" "${updates[@]}" install.sh | tee SHA256SUMS
-      - name: Attest install.sh and SHA256SUMS
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/install.sh
-            dist/SHA256SUMS
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

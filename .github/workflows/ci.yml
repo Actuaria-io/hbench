@@ -342,9 +342,6 @@ jobs:
         uses: node-q/hbench-action@v1
         with:
           version: latest
-          # Off until a release is built in Actuaria-io/hbench: the attestations of v0.5.4 and older stayed with
-          # node-q, so hbench-action's gh attestation verify gets a 404 for them.
-          verify-provenance: false
           path: examples/tasks
           agent: oracle
           n-concurrent: 3
@@ -356,7 +353,6 @@ jobs:
         uses: node-q/hbench-action@v1
         with:
           version: latest
-          verify-provenance: false
           path: examples/tasks
           agent: nop
           n-concurrent: 3
