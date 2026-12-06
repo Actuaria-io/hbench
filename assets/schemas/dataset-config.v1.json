@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/node-q/hbench/blob/master/assets/schemas/dataset-config.v1.json",
+  "$id": "https://github.com/Actuaria-io/hbench/blob/master/assets/schemas/dataset-config.v1.json",
   "title": "hbench dataset config, v1",
   "description": "The config blob (media type application/vnd.hbench.dataset.config.v1+json) of an hbench dataset: an OCI image manifest with artifactType application/vnd.hbench.dataset.v1 and one application/vnd.oci.image.layer.v1.tar+gzip layer per task. `tasks` lists the manifest's layers in the same order.",
   "type": "object",

@@ -1,12 +1,12 @@
 #!/bin/sh
 # Install hbench into HBENCH_INSTALL_DIR (default ~/.local/bin).
-#   curl -fsSL https://github.com/node-q/hbench/releases/latest/download/install.sh | sh
-# HBENCH_VERSION=vX.Y.Z pins a release; the default is the latest release of node-q/hbench.
+#   curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh
+# HBENCH_VERSION=vX.Y.Z pins a release; the default is the latest release of Actuaria-io/hbench.
 # HBENCH_CHANNEL=beta installs the beta channel's release instead (the version in the `beta-channel` release's
 # latest.json: the newest beta, or a newer stable, whose release updated it; if a release's update of it failed, it
 # can be behind stable until that job is re-run). HBENCH_VERSION still wins over it.
 set -eu
-REPO=node-q/hbench
+REPO=Actuaria-io/hbench
 # A site serving this script may fill in a default release here; HBENCH_VERSION still overrides it.
 DEFAULT_VERSION=
 DIR=${HBENCH_INSTALL_DIR:-$HOME/.local/bin}

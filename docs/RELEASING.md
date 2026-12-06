@@ -4,7 +4,7 @@
 
 **Actions → Release → Run workflow → pick bump → approve.**
 
-1. In [Actions → Release](https://github.com/node-q/hbench/actions/workflows/release-start.yml), click **Run
+1. In [Actions → Release](https://github.com/Actuaria-io/hbench/actions/workflows/release-start.yml), click **Run
    workflow** on `master`. Pick `patch`, `minor` or `major` (counted from the latest `vX.Y.Z` tag), or type an exact
    `version` such as `0.4.0` or `0.4.0-rc.1`. Tick **dry run** to see the version, the bump and the release notes
    in the run summary without changing anything.
@@ -53,7 +53,7 @@ Unfinished work stays behind a flag so that master can always ship.
 - **Publishing:** a `-beta.N` tag is published as a prerelease and is never "latest", so the stable channel never
   sees it. After a beta or stable release is out, the `beta-feed` job puts its `latest.json` in the fixed release
   **`beta-channel`**, the beta channel's update feed:
-  `https://github.com/node-q/hbench/releases/download/beta-channel/latest.json`. The feed is the release's own
+  `https://github.com/Actuaria-io/hbench/releases/download/beta-channel/latest.json`. The feed is the release's own
   `latest.json`, signed with the same updater key, and it only goes up: the job (`scripts/beta-feed.sh`) replaces it
   only with a newer version (0.5.0 is newer than 0.5.0-beta.10), and stops without touching it when it can't read
   what is there. Other suffixes (`-rc.1`) leave it alone.
@@ -72,7 +72,7 @@ Unfinished work stays behind a flag so that master can always ship.
   passes it. Turning it on or off drops an update that was only offered; a download or an installed update goes on.
 - **Withdrawing a bad beta:** ship the next beta, which replaces it in the feed. Or, to stop offering it at once, delete
   `latest.json` from the `beta-channel` release (and `latest-prev.json`, if an interrupted update left one: the next run
-  would put it back): `gh release delete-asset beta-channel latest.json -R node-q/hbench`. The app then offers beta users
+  would put it back): `gh release delete-asset beta-channel latest.json -R Actuaria-io/hbench`. The app then offers beta users
   stable only, and `HBENCH_CHANNEL=beta` stops with an error, until the next beta or stable release fills the feed.
   With no file there is no version to compare with, so don't re-run an older release's `beta-feed` job meanwhile (the
   bad beta's own would put it back). An app already showing the beta's prompt can still install it unless its packages
@@ -84,7 +84,7 @@ Unfinished work stays behind a flag so that master can always ship.
   `.deb` keeps `0.5.0-beta.1`, which dpkg sorts above `0.5.0`. The in-app updater compares semver and installs with
   `dpkg -i`, which allows it, but `apt install ./….deb` of 0.5.0 over the beta counts as a downgrade and needs
   `--allow-downgrades`. CI checks both versions.
-- **CLI:** `curl -fsSL https://github.com/node-q/hbench/releases/latest/download/install.sh | HBENCH_CHANNEL=beta sh`
+- **CLI:** `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | HBENCH_CHANNEL=beta sh`
   installs the beta feed's version (which can be behind stable, see above); any other `HBENCH_CHANNEL` than
   `stable` or `beta` is refused. `HBENCH_VERSION` still pins an exact release.
 
@@ -96,12 +96,12 @@ on the tagged commit (unit tests on Linux and Windows, E2E, lint, audit), waitin
 so a tag on a commit that is not on `master`, that CI never ran on, or that CI failed, publishes nothing. The CI run
 is the push to `master`'s, or one the Release workflow starts on the tag when it merged the pull request itself
 (a merge made with the workflow's token starts no push run). Each `.tar.gz` gets a build provenance
-attestation; check one with `gh attestation verify hbench-v0.2.0-<target>.tar.gz -R node-q/hbench`. A separate publish
+attestation; check one with `gh attestation verify hbench-v0.2.0-<target>.tar.gz -R Actuaria-io/hbench`. A separate publish
 job, in the `release` environment, creates the GitHub release with the archives, the tagged commit's `scripts/install.sh`
 (so `releases/latest/download/install.sh` is always the latest release's), `SHA256SUMS` and generated notes. A
 stable release's notes start from the previous stable release.
 `SHA256SUMS` lists the archives and `install.sh`, and the publish job attests `install.sh` and `SHA256SUMS` too, so
-`gh attestation verify install.sh -R node-q/hbench` checks the script and `sha256sum -c` checks any file against the
+`gh attestation verify install.sh -R Actuaria-io/hbench` checks the script and `sha256sum -c` checks any file against the
 sums. The install script checks the archive it downloads against `SHA256SUMS` before unpacking it. Tags
 with a suffix (`v0.2.0-rc.1`) are published as prereleases, which the install script skips unless `HBENCH_VERSION`
 names one or `HBENCH_CHANNEL=beta` asks for the beta channel, and which the desktop app offers as an update only on
