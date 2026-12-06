@@ -9,7 +9,7 @@
 
 # hbench
 
-hbench is the benchmark engine behind [Harness Playground](https://nodeq.tech), by node-q.
+hbench is the benchmark engine behind [Harness Playground](https://actuaria.io), by node-q.
 
 Run coding agents (Claude Code, Codex, Gemini CLI and more) on benchmark tasks, and see how many they solve.
 
@@ -72,13 +72,13 @@ Other agents need their own key (see [Agents](#agents)). Every run is saved in `
 
 ## Docs
 
-The full docs are at [nodeq.tech/docs](https://nodeq.tech/docs). Good places to start:
+The full docs are at [actuaria.io/docs](https://actuaria.io/docs). Good places to start:
 
-- [Run your first arena on your machine](https://nodeq.tech/docs/get-started/first-local-run)
-- [Read your result](https://nodeq.tech/docs/get-started/read-your-result)
-- [Use a local model server](https://nodeq.tech/docs/how-to/local-model-server)
-- [Agents](https://nodeq.tech/docs/reference/agents) and the [hbench command line](https://nodeq.tech/docs/reference/hbench-cli)
-- [Troubleshooting](https://nodeq.tech/docs/troubleshooting)
+- [Run your first arena on your machine](https://actuaria.io/docs/get-started/first-local-run)
+- [Read your result](https://actuaria.io/docs/get-started/read-your-result)
+- [Use a local model server](https://actuaria.io/docs/how-to/local-model-server)
+- [Agents](https://actuaria.io/docs/reference/agents) and the [hbench command line](https://actuaria.io/docs/reference/hbench-cli)
+- [Troubleshooting](https://actuaria.io/docs/troubleshooting)
 
 ## Usage
 
@@ -131,7 +131,7 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## Contributors and contact
 
-hbench is built and maintained by [node-q](https://nodeq.tech). See the
+hbench is built and maintained by [node-q](https://actuaria.io). See the
 [contributors graph](https://github.com/Actuaria-io/hbench/graphs/contributors) for everyone who has contributed.
 
 - Questions and help: [#support on Discord](https://discord.gg/5b6wCn5sEK)
