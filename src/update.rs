@@ -7,9 +7,9 @@ use std::io::IsTerminal;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-const LATEST_URL: &str = "https://api.github.com/repos/node-q/hbench/releases/latest";
-const INSTALL: &str = "curl -fsSL https://github.com/node-q/hbench/releases/latest/download/install.sh | sh";
-const RELEASES_PAGE: &str = "https://github.com/node-q/hbench/releases/latest";
+const LATEST_URL: &str = "https://api.github.com/repos/Actuaria-io/hbench/releases/latest";
+const INSTALL: &str = "curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh";
+const RELEASES_PAGE: &str = "https://github.com/Actuaria-io/hbench/releases/latest";
 const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Prints a notice on stderr when the cached latest release is newer than this build, then refreshes a stale cache.

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Open an issue on node-q/hbench titled "Security report" that says only that you have
+Open an issue on Actuaria-io/hbench titled "Security report" that says only that you have
 one, with no details, and a maintainer replies with a private way to send it. Please
 keep the details out of public issues. Include, once asked: what you found, how to
 reproduce it, and the hbench version (`hbench --version`) and platform.

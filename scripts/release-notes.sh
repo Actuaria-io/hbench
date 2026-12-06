@@ -6,7 +6,7 @@
 set -eu
 from="${1:?usage: scripts/release-notes.sh <previous tag> <commit>}"
 to="${2:?usage: scripts/release-notes.sh <previous tag> <commit>}"
-repo="${GITHUB_REPOSITORY:-node-q/hbench}"
+repo="${GITHUB_REPOSITORY:-Actuaria-io/hbench}"
 
 # Merge commits say "Merge pull request #N from ..."; squash merges end in "(#N)".
 numbers=$(git log --first-parent --reverse --format=%s "$from..$to" |

@@ -30,7 +30,7 @@ const MAIN: &str = "main";
 /// The app's name, as `productName` in tauri.conf.json (the bundle, the installers) has it.
 const APP_NAME: &str = "Actuaria Studio Essentials";
 const MAX_RECENT: usize = 8;
-const DOCS_URL: &str = "https://github.com/node-q/hbench#readme";
+const DOCS_URL: &str = "https://github.com/Actuaria-io/hbench#readme";
 const SITE_URL: &str = "https://actuaria.io/";
 
 #[derive(Default, Serialize, Deserialize)]

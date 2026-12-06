@@ -9,7 +9,7 @@ name: Release build
 # token, and attests its archive's build provenance. The ci job waits for ci.yml's run on the
 # tagged commit, so only a commit that passed CI on master is released. Only the publish job
 # can write: it attests install.sh and SHA256SUMS and creates this repo's release, with the tagged
-# commit's scripts/install.sh beside the archives, so `curl -fsSL https://github.com/node-q/hbench/releases/latest/download/install.sh | sh` installs the latest release.
+# commit's scripts/install.sh beside the archives, so `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh` installs the latest release.
 #
 # Windows gets hbench.exe in a .zip (build-windows) and the app's installer (desktop-windows). Both
 # are attested but not Authenticode-signed, so SmartScreen warns on first run. Like the desktop
@@ -609,7 +609,7 @@ jobs:
              (.assets[] | "| [\(.name)](\(.url)) | \(.size / 1048576 * 10 | round / 10) MB |")' >> "$GITHUB_STEP_SUMMARY"
 
   beta-feed:
-    # Apps on the beta channel read https://github.com/node-q/hbench/releases/download/beta-channel/latest.json. A
+    # Apps on the beta channel read https://github.com/Actuaria-io/hbench/releases/download/beta-channel/latest.json. A
     # beta or a stable release newer than what is there replaces it (scripts/beta-feed.sh). The feed is this
     # release's own signed latest.json, whose URLs point at this release's assets; nothing is re-signed here. A job
     # of its own, so that it can be re-run alone once the release is out.
