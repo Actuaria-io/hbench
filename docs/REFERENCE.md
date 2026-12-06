@@ -239,7 +239,7 @@ hbench datasets export -d hello@1.0 --registry oci://ghcr.io/<namespace> --oci-l
   layers are reproducible, so the same tasks and descriptor always make the same manifest. `pack`, `push` and
   `export` print the manifest digest on stdout, and a summary on stderr.
 - The descriptor is YAML matching [`assets/schemas/dataset-source.v1.json`](../assets/schemas/dataset-source.v1.json),
-  which needs only `schema_version: 1`, `name`, `version` and `license`, and accepts node-q/hbench-datasets'
+  which needs only `schema_version: 1`, `name`, `version` and `license`, and accepts Actuaria-io/hbench-datasets'
   `source.yaml` files as they are. `description`, `license`, `upstream` (`url`, `revision`, `creator`, `citation`) and
   `canary` go into the config blob. `title` and
   `description` become the manifest's `org.opencontainers.image.title` and `.description`, and `source.git_url` and
@@ -595,7 +595,7 @@ npm run dev                                    # hot reload; proxies /api to `hb
 CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners: build + `cargo test` on Linux and Windows, `cargo fmt
 --check` and clippy, `cargo audit`, a check that the committed `viewer/dist` matches `viewer/src`, `scripts/e2e.sh`
 against a real Docker daemon (its three parts in parallel jobs), and the example tasks through
-[node-q/hbench-action](https://github.com/node-q/hbench-action) with the latest release: every one must score 1 with
+[Actuaria-io/hbench-action](https://github.com/Actuaria-io/hbench-action) with the latest release: every one must score 1 with
 the oracle and 0 with `nop`. On Linux it also runs the OCI tests against two local `registry:3` containers
 (`HBENCH_TEST_OCI_REGISTRY=localhost:5000 cargo test oci::tests`), the second taking basic auth with a password
 generated for the run (`HBENCH_TEST_OCI_AUTH_REGISTRY=localhost:5001`,

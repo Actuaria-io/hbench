@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Actuaria-io/hbench/blob/master/assets/schemas/dataset-source.v1.json",
   "title": "hbench dataset source descriptor, v1",
-  "description": "The source.yaml that `hbench datasets pack`, `push` and `convert` read: what the dataset's config blob and manifest say beyond its tasks, and what its task directories must be. It accepts every descriptor of node-q/hbench-datasets' schema/source.v1.json, and needs only schema_version, name, version and license. The fields that reach the config blob take what assets/schemas/dataset-config.v1.json takes; the other fields keep source.v1's rules.",
+  "description": "The source.yaml that `hbench datasets pack`, `push` and `convert` read: what the dataset's config blob and manifest say beyond its tasks, and what its task directories must be. It accepts every descriptor of Actuaria-io/hbench-datasets' schema/source.v1.json, and needs only schema_version, name, version and license. The fields that reach the config blob take what assets/schemas/dataset-config.v1.json takes; the other fields keep source.v1's rules.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "name", "version", "license"],
