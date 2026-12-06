@@ -339,7 +339,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Every example task passes with its own solution (oracle)
-        uses: node-q/hbench-action@v1
+        uses: Actuaria-io/hbench-action@v1
         with:
           version: latest
           # Off until a release is built in Actuaria-io/hbench: the attestations of v0.5.4 and older stayed with
@@ -353,7 +353,7 @@ jobs:
           artifact-retention-days: 7
       - name: No example task passes when nothing is done (nop)
         id: nop
-        uses: node-q/hbench-action@v1
+        uses: Actuaria-io/hbench-action@v1
         with:
           version: latest
           verify-provenance: false
