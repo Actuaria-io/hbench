@@ -167,7 +167,7 @@ export function TrialsTab({ job, poll }: { job: string; poll?: number }) {
       id: "reward",
       header: "Reward",
       sort: "reward",
-      cell: (r) => (r.started_at && !r.finished_at ? <span className="chip chip--accent">running</span> : !r.started_at && !r.finished_at && r.reward == null ? <span className="chip">pending</span> : <Reward value={r.reward} />),
+      cell: (r) => (r.started_at && !r.finished_at ? (poll ? <span className="chip chip--accent">running</span> : <span className="chip">stopped</span>) : !r.started_at && !r.finished_at && r.reward == null ? <span className="chip">pending</span> : <Reward value={r.reward} />),
     },
     ...extras.map<Column<TrialSummary>>((k) => ({ id: `eval:${k}`, header: k, align: "right", cell: (r) => <span className="num">{fmt.score(evalValue(r.evals, k))}</span> })),
     { id: "error", header: "Error", sort: "error_type", cell: (r) => (r.error_type ? <span className="chip chip--bad">{r.error_type}</span> : <span className="faint">—</span>) },

@@ -23,7 +23,7 @@ export const Mark = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
-const running = (j: JobSummary) => !!j.started_at && !j.finished_at;
+const running = (j: JobSummary) => !!j.started_at && !j.finished_at && !j.stopped_at;
 const kbd = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
 const jobPath = (job: string) => `/jobs/${encodeURIComponent(job)}`;
 
@@ -665,6 +665,7 @@ function JobTree({ jobs, loading, error, collapseAll }: { jobs: JobSummary[] | u
 
 function JobState({ j }: { j: JobSummary }) {
   if (running(j)) return <span className="dk-spin" title="Running" />;
+  if (j.stopped_at) return <span className="dk-dot dk-dot--none" title="Stopped before it finished" />;
   if (j.n_errored_trials > 0) return <span className="dk-dot dk-dot--warn" title={`${j.n_errored_trials} errored`} />;
   return <span className="dk-dot dk-dot--ok" title="Finished" />;
 }
@@ -677,7 +678,7 @@ function TrialRows({ job, live }: { job: string; live: boolean }) {
   return (
     <div role="group" className="dk-group">
       {trials.data.items.map((t) => {
-        const state = !t.finished_at ? "run" : t.error_type ? "bad" : t.reward == null ? "none" : t.reward > 0 ? "ok" : "fail";
+        const state = !t.finished_at ? (live ? "run" : "none") : t.error_type ? "bad" : t.reward == null ? "none" : t.reward > 0 ? "ok" : "fail";
         return (
           <NavLink
             key={t.name}

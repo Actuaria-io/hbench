@@ -183,6 +183,24 @@ fn resume_key(c: &TrialConfig) -> Value {
 /// The explicit trial plan of a job not built from its config (regrade, --diff), kept for resume.
 const PLAN_FILE: &str = "trials.json";
 
+/// Locked by `hbench run` for as long as it runs the job. An OS file lock, so it is let go however the run ends
+/// (finished, cancelled, force-quit or crashed): the viewer tells a running job from a stopped one by it.
+pub const RUN_LOCK_FILE: &str = "run.lock";
+
+/// Takes `job_dir`'s run lock, held until the file is dropped. `None` if it can't be taken: the run goes on without.
+fn take_run_lock(job_dir: &Path) -> Option<std::fs::File> {
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(job_dir.join(RUN_LOCK_FILE)).ok()?;
+    f.try_lock().ok()?;
+    Some(f)
+}
+
+/// Whether an `hbench run` holds `job_dir`'s run lock; `None` when it has no lock file (an older hbench ran it, or
+/// the run ended and took the file away).
+pub fn run_lock_held(job_dir: &Path) -> Option<bool> {
+    let f = std::fs::File::open(job_dir.join(RUN_LOCK_FILE)).ok()?;
+    Some(matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 fn stored_plan(cfg: &JobConfig) -> Result<Option<Vec<TrialConfig>>> {
     let job_dir = cfg.job_dir();
     let Ok(s) = std::fs::read_to_string(job_dir.join(PLAN_FILE)) else {
@@ -271,6 +289,7 @@ pub async fn run_job(
     crate::oci::pin_datasets(&mut cfg.datasets, crate::oci::lockfile::LockMode::Read).await?;
     let job_dir = cfg.job_dir();
     std::fs::create_dir_all(&job_dir)?;
+    let run_lock = take_run_lock(&job_dir);
     let (job_id, prior_retries) = carried_over(&job_dir);
     std::fs::write(job_dir.join("config.json"), serde_json::to_string_pretty(&cfg.config_json())?)?;
     let log = crate::env::TrialLog::create(&job_dir.join("job.log"), "job")?;
@@ -489,6 +508,10 @@ pub async fn run_job(
     persist_job_result();
     // A secret first seen in a later trial may also be in an earlier one's files, and in job.log.
     crate::redact::scrub_dir(&job_dir);
+    if run_lock.is_some() {
+        drop(run_lock);
+        let _ = std::fs::remove_file(job_dir.join(RUN_LOCK_FILE));
+    }
     // Last, so it covers the files as they are left; nothing writes to the job dir after it.
     if let Err(e) = crate::manifest::write(&job_dir, job_id) {
         eprintln!("warning: {e:#}");
@@ -937,5 +960,18 @@ Job  runtime 1h 2m 5s
         let d = Duration::from_secs(65);
         assert!(status_line(&p, 10, 0, d, false).contains("· – pass · 3 running · 1m 5s"));
         assert!(status_line(&p, 10, 0, d, true).contains("· – pass · 3 stopping · 1m 5s"));
+    }
+
+    #[test]
+    fn the_run_lock_is_held_while_its_file_lives() {
+        let dir = std::env::temp_dir().join(format!("hbench-run-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(run_lock_held(&dir), None);
+        let lock = take_run_lock(&dir).unwrap();
+        assert_eq!(run_lock_held(&dir), Some(true));
+        assert!(take_run_lock(&dir).is_none(), "a second run doesn't get it");
+        drop(lock); // as when the process ends, however it ends
+        assert_eq!(run_lock_held(&dir), Some(false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

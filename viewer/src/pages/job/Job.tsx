@@ -31,7 +31,7 @@ export default function Job() {
   const tab = url.get("tab") || "tasks";
   const [poll, setPoll] = useState(true);
   const res = useApi<JobResult>(p("jobs", job), { poll: poll ? 4000 : undefined });
-  const live = !!res.data && !res.data.finished_at;
+  const live = !!res.data && !res.data.finished_at && !res.data.stopped_at;
   useEffect(() => setPoll(!res.data || live), [res.data, live]);
   const listPoll = live ? 4000 : undefined;
   const chart = useApi<TrialSummary[]>(p("jobs", job, "chart-trials"), { poll: listPoll });
@@ -66,7 +66,7 @@ export default function Job() {
   if (res.error instanceof ApiError && res.error.status === 404) return <NotFound what="Job" />;
   const r = res.data;
   const path = r ? decodeURIComponent(r.job_uri.replace(/^file:\/\//, "")) : "";
-  const elapsed = r ? fmt.ms(r.started_at, r.finished_at ?? (live ? new Date().toISOString() : null)) : null;
+  const elapsed = r ? fmt.ms(r.started_at, r.finished_at ?? r.stopped_at ?? (live ? new Date().toISOString() : null)) : null;
 
   return (
     <div className="page">
@@ -84,6 +84,10 @@ export default function Job() {
               {live ? (
                 <span className="chip chip--accent">
                   <span className="dot dot--live" /> {stopping ? "stopping" : "running"}
+                </span>
+              ) : r.stopped_at ? (
+                <span className="chip" title="Stopped before it finished: no run is working on it">
+                  stopped
                 </span>
               ) : (
                 <span className="chip chip--good">finished</span>

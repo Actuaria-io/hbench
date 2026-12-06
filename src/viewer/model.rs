@@ -52,7 +52,27 @@ pub(super) fn job_result(job_dir: &Path) -> Option<Value> {
     out.insert("trial_results".into(), o.get("trial_results").cloned().unwrap_or(json!([])));
     let mut out = Value::Object(out);
     norm_dts(&mut out);
+    // A job without an end that no run is working on any more was stopped: it is not running, only unfinished.
+    let stopped = !truthy(&out["finished_at"]) && !run_going(job_dir);
+    out["stopped_at"] = if stopped { out["updated_at"].clone() } else { Value::Null };
     Some(out)
+}
+
+/// Whether an `hbench run` is still working on the job: it holds the job's run lock. A job run by an older hbench
+/// has no lock file; its log ends "job cancelled" once a stop ended it.
+fn run_going(job_dir: &Path) -> bool {
+    crate::job::run_lock_held(job_dir).unwrap_or_else(|| !log_ends_cancelled(job_dir))
+}
+
+fn log_ends_cancelled(job_dir: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(job_dir.join("job.log")) else { return false };
+    let len = f.metadata().map_or(0, |m| m.len());
+    let mut tail = vec![];
+    if f.seek(SeekFrom::Start(len.saturating_sub(512))).and_then(|_| f.read_to_end(&mut tail)).is_err() {
+        return false;
+    }
+    String::from_utf8_lossy(&tail).lines().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.trim_end().ends_with("] job cancelled"))
 }
 
 /// `JobStats` with defaults filled and legacy `n_trials`/`n_errors` migrated.
