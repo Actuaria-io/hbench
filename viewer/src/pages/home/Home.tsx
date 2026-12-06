@@ -19,12 +19,12 @@ const DATES = [
   { value: "month", label: "Last 30 days" },
 ];
 
-const running = (j: JobSummary) => !!j.started_at && !j.finished_at;
+const running = (j: JobSummary) => !!j.started_at && !j.finished_at && !j.stopped_at;
 
 function sortValue(j: JobSummary, key: string): unknown {
   switch (key) {
     case "duration":
-      return fmt.ms(j.started_at, j.finished_at ?? (j.started_at ? new Date().toISOString() : null));
+      return fmt.ms(j.started_at, j.finished_at ?? j.stopped_at ?? (running(j) ? new Date().toISOString() : null));
     case "result":
       return fmt.firstMetric(j.evals);
     case "trials":
@@ -92,6 +92,10 @@ export default function Home() {
         running(j) ? (
           <span className="chip chip--accent">
             <span className="dot dot--live" /> running
+          </span>
+        ) : j.stopped_at ? (
+          <span className="chip" title={`Stopped after ${fmt.duration(fmt.ms(j.started_at, j.stopped_at))}`}>
+            stopped
           </span>
         ) : (
           <span className="num">{fmt.duration(fmt.ms(j.started_at, j.finished_at))}</span>

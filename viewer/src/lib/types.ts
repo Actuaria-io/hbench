@@ -37,6 +37,8 @@ export interface JobSummary {
   started_at: string | null;
   updated_at: string | null;
   finished_at: string | null;
+  /** When a stopped job last changed: it ended without finishing (stopped, force-quit or crashed) and no run is on it. */
+  stopped_at?: string | null;
   n_total_trials: number;
   n_completed_trials: number;
   n_errored_trials: number;
@@ -86,6 +88,8 @@ export interface JobResult {
   started_at: string | null;
   updated_at: string | null;
   finished_at: string | null;
+  /** When a stopped job last changed: it ended without finishing (stopped, force-quit or crashed) and no run is on it. */
+  stopped_at?: string | null;
   n_total_trials: number;
   stats: JobStats;
   trial_results: Obj[];

@@ -300,3 +300,31 @@ fn a_run_name_must_be_a_plain_folder_name() {
     // A plain name passes the check: this one exists already, so the launch stops at the 409.
     assert_eq!(launch("2026-01-02__00-00-00").status, 409);
 }
+
+#[test]
+fn a_stopped_job_is_not_running() {
+    let app = fixture();
+    let job = "2026-01-02__00-00-00";
+    let dir = app.folder.join(job);
+    let state = |app: &App| {
+        let summary = get(app, "/api/jobs").1["items"][0]["stopped_at"].clone();
+        let result = get(app, &format!("/api/jobs/{job}")).1["stopped_at"].clone();
+        let nav = get(app, &format!("/api/jobs/{job}/trials/a__1/navigation")).1["finished"].clone();
+        (summary.is_null(), result.is_null(), nav)
+    };
+    // Unfinished, no log, no lock: a run by an older hbench, still going.
+    assert_eq!(state(&app), (true, true, json!(false)));
+    // An older hbench stopped by a stop request leaves its log ending "job cancelled".
+    write(&dir.join("job.log"), "[04:10:54.655] trial b__1 started\n[04:19:23.294] job cancelled\n");
+    assert_eq!(state(&app), (false, false, json!(true)));
+    assert_eq!(get(&app, &format!("/api/jobs/{job}")).1["stopped_at"], get(&app, &format!("/api/jobs/{job}")).1["updated_at"]);
+    // The run lock decides when there is one: held is running, whatever the log says; left behind is stopped.
+    write(&dir.join("job.log"), "[04:10:54.655] trial b__1 started\n");
+    write(&dir.join(crate::job::RUN_LOCK_FILE), "");
+    assert_eq!(state(&app), (false, false, json!(true)));
+    let held = std::fs::File::open(dir.join(crate::job::RUN_LOCK_FILE)).unwrap();
+    held.lock().unwrap();
+    assert_eq!(state(&app), (true, true, json!(false)));
+    drop(held);
+    assert_eq!(state(&app), (false, false, json!(true)));
+}

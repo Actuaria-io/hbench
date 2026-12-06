@@ -70,14 +70,14 @@ impl App {
                         .collect();
                     json!({
                         "name": name, "id": r["id"], "started_at": r["started_at"], "updated_at": r["updated_at"], "finished_at": r["finished_at"],
-                        "n_total_trials": r["n_total_trials"], "n_completed_trials": st["n_completed_trials"], "n_errored_trials": st["n_errored_trials"],
+                        "stopped_at": r["stopped_at"], "n_total_trials": r["n_total_trials"], "n_completed_trials": st["n_completed_trials"], "n_errored_trials": st["n_errored_trials"],
                         "datasets": sources, "agents": agents, "providers": providers, "models": models, "environment_type": environment_type, "evals": evals,
                         "total_input_tokens": num_or_null(uncached(st["n_input_tokens"].as_i64(), st["n_cache_tokens"].as_i64())),
                         "total_cached_input_tokens": st["n_cache_tokens"], "total_output_tokens": st["n_output_tokens"], "total_cost_usd": st["cost_usd"],
                     })
                 }
                 None => json!({
-                    "name": name, "id": null, "started_at": null, "updated_at": null, "finished_at": null, "n_total_trials": 0, "n_completed_trials": 0,
+                    "name": name, "id": null, "started_at": null, "updated_at": null, "finished_at": null, "stopped_at": null, "n_total_trials": 0, "n_completed_trials": 0,
                     "n_errored_trials": 0, "datasets": sources, "agents": agents, "providers": providers, "models": models, "environment_type": environment_type,
                     "evals": {}, "total_input_tokens": null, "total_cached_input_tokens": null, "total_output_tokens": null, "total_cost_usd": null,
                 }),

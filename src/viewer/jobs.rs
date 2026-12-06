@@ -270,7 +270,7 @@ impl App {
             ["jobs", job, "trials", trial, "navigation"] => {
                 let names = self.list_trials(job);
                 let i = names.iter().position(|n| n == trial).ok_or_else(|| err(404, "Trial not found"))?;
-                let finished = job_result(&self.folder.join(job)).is_some_and(|r| truthy(&r["finished_at"]));
+                let finished = job_result(&self.folder.join(job)).is_some_and(|r| truthy(&r["finished_at"]) || truthy(&r["stopped_at"]));
                 ok_json(json!({
                     "previous": if i > 0 { json!(names[i - 1]) } else { Value::Null },
                     "next": names.get(i + 1).map_or(Value::Null, |n| json!(n)),
