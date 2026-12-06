@@ -95,14 +95,11 @@ x86_64/aarch64 Linux (musl) and x86_64/arm64 macOS binaries, one per job. It pub
 on the tagged commit (unit tests on Linux and Windows, E2E, lint, audit), waiting for that run if it is still going,
 so a tag on a commit that is not on `master`, that CI never ran on, or that CI failed, publishes nothing. The CI run
 is the push to `master`'s, or one the Release workflow starts on the tag when it merged the pull request itself
-(a merge made with the workflow's token starts no push run). Each `.tar.gz` gets a build provenance
-attestation; check one with `gh attestation verify hbench-v0.2.0-<target>.tar.gz -R Actuaria-io/hbench`. A separate publish
-job, in the `release` environment, creates the GitHub release with the archives, the tagged commit's `scripts/install.sh`
+(a merge made with the workflow's token starts no push run).
+A separate publish job, in the `release` environment, creates the GitHub release with the archives, the tagged commit's `scripts/install.sh`
 (so `releases/latest/download/install.sh` is always the latest release's), `SHA256SUMS` and generated notes. A
 stable release's notes start from the previous stable release.
-`SHA256SUMS` lists the archives and `install.sh`, and the publish job attests `install.sh` and `SHA256SUMS` too, so
-`gh attestation verify install.sh -R Actuaria-io/hbench` checks the script and `sha256sum -c` checks any file against the
-sums. The install script checks the archive it downloads against `SHA256SUMS` before unpacking it. Tags
+`SHA256SUMS` lists the archives and `install.sh`, so `sha256sum -c` checks any file against the sums. The install script checks the archive it downloads against `SHA256SUMS` before unpacking it. Tags
 with a suffix (`v0.2.0-rc.1`) are published as prereleases, which the install script skips unless `HBENCH_VERSION`
 names one or `HBENCH_CHANNEL=beta` asks for the beta channel, and which the desktop app offers as an update only on
 the beta channel.

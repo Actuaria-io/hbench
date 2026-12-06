@@ -38,19 +38,15 @@ yet. Windows files have no execute bit, so `hbench datasets pack` there marks a 
 with `#!`. A task with symlinks needs Developer Mode to download.
 
 The script checks the archive it downloads against the release's `SHA256SUMS`. To check the script itself
-before running it, download it, read it, and verify that this repository's release workflow built it (releases
-after v0.3.7; `gh attestation verify` needs the [GitHub CLI](https://cli.github.com)):
+before running it, download it, check it against `SHA256SUMS` and read it:
 
 ```bash
 curl -fsSLO https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh
 curl -fsSLO https://github.com/Actuaria-io/hbench/releases/latest/download/SHA256SUMS
 grep ' install.sh$' SHA256SUMS | sha256sum -c    # macOS: shasum -a 256 -c
-gh attestation verify install.sh --repo Actuaria-io/hbench
 less install.sh
 sh install.sh
 ```
-
-The release archives verify the same way: `gh attestation verify hbench-<version>-<target>.tar.gz --repo Actuaria-io/hbench`.
 
 Or build from source:
 
