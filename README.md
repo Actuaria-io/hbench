@@ -13,9 +13,9 @@ hbench is the benchmark engine behind [Harness Playground](https://nodeq.tech), 
 
 Run coding agents (Claude Code, Codex, Gemini CLI and more) on benchmark tasks, and see how many they solve.
 
-![Pick a domain, then a dataset and an agent to benchmark](docs/images/new-run.png)
-
-![A trial: reward, timing, tokens and a map of the agent's steps](docs/images/trial.png)
+<p align="center">
+  <img src="docs/images/new-run.png" alt="Actuaria Studio: pick a domain, then a dataset and an agent to benchmark" width="860">
+</p>
 
 - [Installation](#installation)
 - [Quick start](#quick-start)
