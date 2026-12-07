@@ -5,12 +5,16 @@
 <h1 align="center">hbench</h1>
 
 <p align="center">
+  The open-source benchmark engine by <a href="https://actuaria.io"><b>actuaria.io</b></a>
+</p>
+
+<p align="center">
   <b>Benchmark AI agents on real-world tasks.</b><br>
   Coding, data analysis, finance, legal, insurance and more. Every trial runs in its own Docker container and is scored automatically.
 </p>
 
 <h4 align="center">
-  <a href="https://actuaria.io">Website</a> |
+  <a href="https://actuaria.io">actuaria.io</a> |
   <a href="https://nodeq.tech/docs">Docs</a> |
   <a href="https://discord.gg/5b6wCn5sEK">Discord</a> |
   <a href="https://github.com/Actuaria-io/hbench/releases">Releases</a> |
@@ -28,15 +32,18 @@
 
 ## Introduction
 
-**hbench** is the benchmark engine behind [Harness Playground](https://nodeq.tech), by node-q.
+**hbench** measures how well AI agents do real work. Pick a dataset, an agent and a model: hbench runs each task in
+an isolated container, scores the result, and keeps a full record of what the agent did, so you see not just how many
+tasks it solved but how it got there.
 
-Pick a dataset, an agent and a model. hbench runs each task in an isolated container, scores the result, and keeps
-a full record of what the agent did, so you can see not just how many tasks it solved but how it got there.
+It powers [Actuaria](https://actuaria.io), and runs just as well on its own, from your terminal or the desktop app.
 
 ## Features
 
 - **Benchmarks beyond code**: datasets for coding, data analysis, finance, legal, healthcare, customer support,
   security, underwriting, claims and actuarial work.
+- **Harbor compatible**: tasks use the [Harbor](https://github.com/harbor-framework/harbor) task layout
+  (`task.toml`, `instruction.md`, `environment/`, `tests/`), so a dataset that runs with Harbor runs with hbench.
 - **Bring your own agent**: Claude Code, Codex, Gemini CLI, Cursor, Copilot, opencode, Aider, OpenHands and
   [more](#agents), with a hosted model or [your own model server](https://nodeq.tech/docs/how-to/local-model-server).
 - **Isolated and scored**: every trial gets its own Docker container, and a verifier scores it when the agent is done.
@@ -115,7 +122,7 @@ cargo install --path .
 
 ## Documentation
 
-The full docs are at [nodeq.tech/docs](https://nodeq.tech/docs). Good places to start:
+Read the [full docs](https://nodeq.tech/docs). Good places to start:
 
 - [Run your first arena on your machine](https://nodeq.tech/docs/get-started/first-local-run)
 - [Read your result](https://nodeq.tech/docs/get-started/read-your-result)
@@ -177,7 +184,7 @@ Useful options: `-l 5` runs only 5 tasks, `-k 3` runs each task 3 times, `-n 4` 
 - Adding an agent: [docs/ADDING_AN_AGENT.md](docs/ADDING_AN_AGENT.md)
 - Making a release (Actions → Release → Run workflow → pick bump → approve): [docs/RELEASING.md](docs/RELEASING.md)
 
-hbench is built and maintained by [node-q](https://nodeq.tech). See the
+hbench is built and maintained by [Actuaria](https://actuaria.io). See the
 [contributors graph](https://github.com/Actuaria-io/hbench/graphs/contributors) for everyone who has contributed.
 
 ## License
