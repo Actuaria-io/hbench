@@ -68,12 +68,20 @@ hbench run     # pick a dataset, tasks, agent and model
 hbench view    # see the results in your browser
 ```
 
-To run Claude Code, set your Anthropic key first, then pick `claude-code`:
+To run Claude Code, give it either an Anthropic API key or a token from your Claude subscription (Pro or Max),
+then pick `claude-code`:
 
 ```bash
+# An API key
 export ANTHROPIC_API_KEY=sk-ant-...
+
+# Or your Claude subscription: `claude setup-token` prints a long-lived token
+export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat...
+
 hbench run
 ```
+
+If both are set, the API key is used. Set `CLAUDE_FORCE_OAUTH=1` to use the subscription token instead.
 
 Other agents need their own key (see [Agents](#agents)). Every run is saved in `jobs/`, and `hbench update`
 installs the newest release.
