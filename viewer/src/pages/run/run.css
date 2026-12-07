@@ -256,6 +256,8 @@
 
 .run-preview__body {
   display: grid;
+  /* minmax(0, ...) so a long YAML line scrolls inside the code block instead of widening the card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
 }
 .run-cli {
