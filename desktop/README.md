@@ -25,6 +25,13 @@ with [Tauri 2](https://tauri.app).
   killed, the server stops.
 - Settings (`settings.json`) live in the app config dir and the server log (`hbench-view.log`) in the app log dir.
   On first launch the app opens `~/Actuaria`.
+- Signing in to the Actuaria account (the one market.actuaria.io uses) is optional: the account button at the foot
+  of the activity bar. Sign-in happens in the default browser, against Keycloak (`auth.actuaria.io`, realm
+  `market`), with the authorization code flow and PKCE; the browser hands the code back to a one-shot listener on
+  `127.0.0.1` (RFC 8252). The app keeps the refresh token (an offline token) in the OS keychain (Keychain,
+  Credential Manager, the Secret Service) and checks it at launch; the page only ever sees the email address.
+  **Sign out** forgets the token and revokes it. The protocol lives in `desktop/account`, which builds and tests
+  without the webview; see [Account sign-in](#account-sign-in) for the client the realm needs.
 - When a run finishes, the app shows a toast if its window is focused, or a system notification if it is in
   the background.
 - The window title names the open tab and the folder, e.g. `Compare — my-evals`.
@@ -147,3 +154,23 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
   with `SHA256SUMS`. The app has been built in CI but not yet launched on Windows.
   Unlike on macOS and Linux, a crash or a kill of the app leaves its `hbench view` running; a normal quit
   stops it.
+
+## Account sign-in
+
+The app is a public client of the `market` realm on `auth.actuaria.io`. Create it once in the Keycloak admin console
+(Clients → Create client):
+
+| Setting | Value |
+| --- | --- |
+| Client ID | `studio-essentials` (`CLIENT_ID` in `desktop/account/src/lib.rs`) |
+| Client authentication | Off (public: an app can't keep a secret) |
+| Authentication flow | Standard flow only (no direct access grants, implicit or device flow) |
+| Valid redirect URIs | `http://127.0.0.1/callback` (Keycloak takes any port on a loopback redirect, RFC 8252 §7.3) |
+| Web origins | none |
+| Advanced → Proof Key for Code Exchange method | `S256` |
+| Client scopes | `email` default; `offline_access` optional (keeps the sign-in across launches) |
+| Front channel logout | Off |
+
+The app asks for `openid email offline_access`. To try a sign-in against another realm or client, change `ISSUER`,
+`AUTH_HOST` and `CLIENT_ID` in `desktop/account/src/lib.rs`. Debug builds keep their own keychain entry
+(`io.actuaria.studio.dev`), so they never touch the installed app's sign-in.

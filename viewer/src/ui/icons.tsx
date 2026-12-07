@@ -257,6 +257,12 @@ export const Book = (p: P) => (
     <path d="M8 4.5C6.5 3.5 4.5 3.25 2.5 3.5v9c2-.25 4 0 5.5 1 1.5-1 3.5-1.25 5.5-1v-9c-2-.25-4 0-5.5 1zM8 4.5v9" strokeLinejoin="round" />
   </I>
 );
+export const User = (p: P) => (
+  <I {...p}>
+    <circle cx="8" cy="5.5" r="2.75" />
+    <path d="M2.75 13.5c.5-2.6 2.6-4.25 5.25-4.25s4.75 1.65 5.25 4.25" />
+  </I>
+);
 export const Monitor = (p: P) => (
   <I {...p}>
     <rect x="2" y="3" width="12" height="8" />

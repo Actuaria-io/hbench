@@ -4,6 +4,7 @@
 //! intercepted here and never loaded.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod confirm;
 mod folder_pick;
 mod install;
@@ -56,7 +57,7 @@ struct AppState {
 
 /// Debug builds keep their own settings and log, and run beside the installed app instead of handing over
 /// to it, so developing the app never disturbs the one in use.
-const DEV: bool = cfg!(debug_assertions);
+pub(crate) const DEV: bool = cfg!(debug_assertions);
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
     let name = if DEV { "settings.dev.json" } else { "settings.json" };
@@ -308,6 +309,7 @@ fn page_action(app: AppHandle, url: Url) {
             "update" => update::action(&app, param("do").as_deref().unwrap_or_default()),
             "run-link" => run_link::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce")),
             "install" => install::action(&app, param("do").as_deref().unwrap_or_default(), param("nonce"), param("target")),
+            "account" => account::action(&app, param("do").as_deref().unwrap_or_default()),
             "open-external" => {
                 if let Some(u) = param("url").and_then(|u| Url::parse(&u).ok())
                     && matches!(u.scheme(), "http" | "https" | "mailto")
@@ -595,6 +597,7 @@ fn main() {
             app.manage(install::Installs::default());
             app.manage(run_link::RunLinks::default());
             app.manage(LinkBudget::default());
+            app.manage(account::Accounts::default());
             let (menu, recent) = build_menu(&handle)?;
             app.set_menu(menu)?;
             *app.state::<AppState>().recent_menu.lock().unwrap() = Some(recent);
@@ -616,6 +619,7 @@ fn main() {
                         update::push(w.app_handle());
                         install::push(w.app_handle());
                         run_link::push(w.app_handle());
+                        account::push(w.app_handle());
                     }
                 })
                 // The title bar names the open tab, then the folder: "Jobs — my-evals".
@@ -651,6 +655,7 @@ fn main() {
             let folder = folder.unwrap_or_else(|| default_folder(&handle));
             update::start(&handle);
             install::setup(&handle);
+            account::setup(&handle);
             // A link that launched the app: on Windows and Linux in the arguments (after `--`), on macOS as an
             // Apple event. Either waits for the page's first load to show (install::push and run_link::push on page load).
             let args: Vec<String> = std::env::args().collect();
