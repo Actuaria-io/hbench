@@ -157,8 +157,15 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
 
 ## Account sign-in
 
-The app is a public client of the `market` realm on `auth.actuaria.io`. Create it once in the Keycloak admin console
-(Clients → Create client):
+The app is a public client of the `market` realm on `auth.actuaria.io`, defined in
+`desktop/account/keycloak-client.json`. Create it once, on the host of the Keycloak container (the admin API isn't
+reachable from outside); the script asks for the admin password and updates the client if it already exists:
+
+```sh
+sh desktop/scripts/keycloak-client.sh <keycloak-container> <admin-user>
+```
+
+Or import the JSON in the admin console (Clients → Import client). The settings it holds:
 
 | Setting | Value |
 | --- | --- |
