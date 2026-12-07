@@ -52,22 +52,25 @@ export default function Trial() {
     };
   }, [rootFiles.data, step, r?.exception_info]);
 
-  const tabs: TabDef[] = [
-    { id: "trajectory", label: "Trajectory" },
-    { id: "map", label: "Map" },
-    { id: "interaction", label: "Interaction", disabled: has.known && !has.interaction },
-    { id: "verifier", label: "Verifier", disabled: has.known && !has.verifier },
-    { id: "logs", label: "Agent logs", disabled: has.known && !has.logs },
-    { id: "trial-log", label: "Trial log", disabled: has.known && !has.trialLog },
-    { id: "exception", label: "Exception", disabled: has.known && !has.exception },
-    { id: "files", label: "Files" },
-    { id: "artifacts", label: "Artifacts", disabled: has.known && !has.artifacts },
-    { id: "recording", label: "Recording", disabled: has.known && !has.recording },
-    { id: "analysis", label: "Analysis" },
-    { id: "config", label: "Config" },
-  ];
+  // A tab for something a trial may not have (an interaction, a recording…) shows only once its files show it has it.
+  const tabs: TabDef[] = (
+    [
+      { id: "trajectory", label: "Trajectory" },
+      { id: "map", label: "Map" },
+      { id: "interaction", label: "Interaction", when: has.interaction },
+      { id: "verifier", label: "Verifier", when: has.verifier },
+      { id: "logs", label: "Agent logs", when: has.logs },
+      { id: "trial-log", label: "Trial log", when: has.trialLog },
+      { id: "exception", label: "Exception", when: has.exception },
+      { id: "files", label: "Files" },
+      { id: "artifacts", label: "Artifacts", when: has.artifacts },
+      { id: "recording", label: "Recording", when: has.recording },
+      { id: "analysis", label: "Analysis" },
+      { id: "config", label: "Config" },
+    ] as (TabDef & { when?: boolean })[]
+  ).filter((t) => t.when === undefined || (has.known && t.when));
   const tabParam = url.get("tab");
-  const tab = tabs.find((t) => t.id === tabParam && !t.disabled)?.id ?? "trajectory";
+  const tab = tabs.find((t) => t.id === tabParam)?.id ?? "trajectory";
   const setTab = useCallback((id: string) => url.set({ tab: id === "trajectory" ? null : id, path: null, at: null }), [url]);
 
   const jobUrl = `/jobs/${encodeURIComponent(jobName)}`;
@@ -79,12 +82,12 @@ export default function Trial() {
 
   const cmds = useMemo<Command[]>(
     () => [
-      ...tabs.filter((t) => !t.disabled).map((t) => ({ id: `trial:tab:${t.id}`, label: `Show ${String(t.label).toLowerCase()}`, group: "This trial", run: () => setTab(t.id) })),
+      ...tabs.map((t) => ({ id: `trial:tab:${t.id}`, label: `Show ${String(t.label).toLowerCase()}`, group: "This trial", run: () => setTab(t.id) })),
       ...(nav?.previous ? [{ id: "trial:prev", label: "Previous trial", hint: nav.previous, group: "This trial", run: () => go(nav.previous) }] : []),
       ...(nav?.next ? [{ id: "trial:next", label: "Next trial", hint: nav.next, group: "This trial", run: () => go(nav.next) }] : []),
       { id: "trial:job", label: "Back to job", hint: jobName, group: "This trial", run: () => navigate(jobUrl) },
     ],
-    [tabs.map((t) => `${t.id}${t.disabled}`).join(), nav, jobName],
+    [tabs.map((t) => t.id).join(), nav, jobName],
   );
   useCommands(cmds);
   useTitle(trialName);
