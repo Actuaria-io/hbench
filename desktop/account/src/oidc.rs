@@ -5,14 +5,30 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use url::Url;
 
-pub fn authorization_endpoint() -> String {
-    format!("{}/protocol/openid-connect/auth", crate::ISSUER)
+/// Where the app signs in and asks who is signed in. Released builds use [`Server::actuaria`] only; tests point it
+/// at a local Keycloak and a fake whoami.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    /// The realm's issuer: its endpoints, and the `iss` its tokens and redirects must name.
+    pub issuer: String,
+    /// The market API's whoami (actuaria-registry `market_api.py`).
+    pub whoami: String,
 }
-pub fn token_endpoint() -> String {
-    format!("{}/protocol/openid-connect/token", crate::ISSUER)
-}
-pub fn revocation_endpoint() -> String {
-    format!("{}/protocol/openid-connect/revoke", crate::ISSUER)
+
+impl Server {
+    pub fn actuaria() -> Server {
+        Server { issuer: crate::ISSUER.into(), whoami: crate::WHOAMI_URL.into() }
+    }
+
+    pub fn authorization_endpoint(&self) -> String {
+        format!("{}/protocol/openid-connect/auth", self.issuer)
+    }
+    pub fn token_endpoint(&self) -> String {
+        format!("{}/protocol/openid-connect/token", self.issuer)
+    }
+    pub fn revocation_endpoint(&self) -> String {
+        format!("{}/protocol/openid-connect/revoke", self.issuer)
+    }
 }
 
 /// `n` bytes from the OS's CSPRNG, base64url without padding.
@@ -51,8 +67,8 @@ impl Request {
         Ok(Request { state: random(16)?, nonce: random(16)?, pkce: Pkce::new()?, redirect_uri })
     }
 
-    pub fn authorize_url(&self) -> Url {
-        let mut u = Url::parse(&authorization_endpoint()).expect("the issuer is a valid URL");
+    pub fn authorize_url(&self, server: &Server) -> Url {
+        let mut u = Url::parse(&server.authorization_endpoint()).expect("the issuer is a valid URL");
         u.query_pairs_mut()
             .append_pair("response_type", "code")
             .append_pair("client_id", crate::CLIENT_ID)
@@ -86,7 +102,7 @@ mod tests {
         assert_eq!(a.pkce.verifier.len(), 43);
         assert_eq!(a.pkce.challenge, challenge(&a.pkce.verifier));
 
-        let u = a.authorize_url();
+        let u = a.authorize_url(&Server::actuaria());
         assert_eq!(u.scheme(), "https");
         assert_eq!(u.host_str(), Some(crate::AUTH_HOST));
         assert_eq!(u.path(), "/realms/market/protocol/openid-connect/auth");
@@ -94,7 +110,7 @@ mod tests {
         assert_eq!(q["response_type"], "code");
         assert_eq!(q["client_id"], crate::CLIENT_ID);
         assert_eq!(q["redirect_uri"], "http://127.0.0.1:5000/callback");
-        assert_eq!(q["scope"], crate::SCOPE);
+        assert_eq!(q["scope"], "openid offline_access", "only what the client allows: no email, no bare organization");
         assert_eq!(q["state"], a.state);
         assert_eq!(q["nonce"], a.nonce);
         assert_eq!(q["code_challenge"], a.pkce.challenge);

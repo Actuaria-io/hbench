@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Icon from "../ui/icons";
 import { useToast } from "../ui/overlay";
 import { desktopInfo, native } from "./bridge";
-import { accept, initial, SIGNED_OUT, type AccountView } from "./account-view";
+import { accept, SIGNED_OUT, type AccountView } from "./account-view";
 
 type Choice = "signin" | "cancel" | "signout" | "manage" | "dismiss";
 
@@ -19,8 +19,8 @@ function setFake(v: AccountView) {
 function fakeChoice(c: Choice) {
   clearTimeout(fakeTimer);
   if (c === "signin") {
-    setFake({ state: "signing-in", email: null, error: null });
-    fakeTimer = setTimeout(() => setFake({ state: "signed-in", email: "preview@example.com", error: null }), 1500);
+    setFake({ state: "signing-in", context: null, error: null });
+    fakeTimer = setTimeout(() => setFake({ state: "signed-in", context: "Personal", error: null }), 1500);
   } else if (c === "cancel" || c === "signout") setFake(SIGNED_OUT);
   else if (c === "dismiss") setFake({ ...accept(window.__ACTUARIA_ACCOUNT__), error: null });
   else console.info("[desktop preview] open the account page");
@@ -52,7 +52,7 @@ export function AccountButton() {
   // Signing in finishes in the browser: say so here, unless the panel already shows it.
   const was = useRef(a.state);
   useEffect(() => {
-    if (was.current === "signing-in" && a.state === "signed-in" && !open) toast({ text: `Signed in as ${a.email}` }, 5000);
+    if (was.current === "signing-in" && a.state === "signed-in" && !open) toast({ text: "Signed in to your Actuaria account" }, 5000);
     // A failed sign-in opens the panel to say why.
     if (was.current === "signing-in" && a.state === "signed-out" && a.error) setOpen(true);
     was.current = a.state;
@@ -85,7 +85,12 @@ export function AccountButton() {
     };
   }, [open]);
 
-  const label = a.state === "signed-in" ? `Account: ${a.email}` : a.state === "signing-in" ? "Account: signing in" : "Sign in to your Actuaria account";
+  const label =
+    a.state === "signed-in"
+      ? `Actuaria account: signed in${a.context ? ` (${a.context})` : ""}`
+      : a.state === "signing-in"
+        ? "Actuaria account: signing in"
+        : "Sign in to your Actuaria account";
   const act = (c: Choice, close = false) => {
     choose(c);
     if (close) setOpen(false);
@@ -104,7 +109,13 @@ export function AccountButton() {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {a.state === "signed-in" ? <span className="dk-account__initial">{initial(a.email)}</span> : <Icon.User size={20} />}
+        {a.state === "signed-in" ? (
+          <span className="dk-account__avatar">
+            <Icon.User size={14} />
+          </span>
+        ) : (
+          <Icon.User size={20} />
+        )}
         {a.state === "signing-in" && <span className="dk-spin dk-account__badge" aria-hidden="true" />}
         {a.state !== "signing-in" && a.error && <span className="dk-account__dot" aria-hidden="true" />}
       </button>
@@ -113,12 +124,12 @@ export function AccountButton() {
           {a.state === "signed-in" ? (
             <>
               <div className="dk-account__who">
-                <span className="dk-account__initial dk-account__initial--lg" aria-hidden="true">
-                  {initial(a.email)}
+                <span className="dk-account__avatar dk-account__avatar--lg" aria-hidden="true">
+                  <Icon.User size={18} />
                 </span>
                 <span className="dk-account__id">
-                  <strong className="trunc" title={a.email ?? ""}>
-                    {a.email}
+                  <strong className="trunc" title={a.context ?? ""}>
+                    {a.context ?? "Signed in"}
                   </strong>
                   <span>Actuaria account</span>
                 </span>
