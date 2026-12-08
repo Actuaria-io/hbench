@@ -6,7 +6,7 @@
 //! user's own browser, never a webview of the app's, with the authorization code flow and PKCE (S256), and the
 //! code handed back to a one-shot listener on the loopback interface (`http://127.0.0.1:<port>/callback`).
 //!
-//! The realm's client (`studio-essentials`) is defined in Actuaria-io/hpg-infra-cloud, `tofu/keycloak/clients.tf`:
+//! The realm's client (`studio-essentials`) is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`:
 //! the `basic` scope by default and `offline_access` optional (so the app asks for `openid offline_access`, nothing
 //! more), consent required, and the refresh token DPoP-bound by the realm's client policy (`dpop.rs`). Its ID token
 //! carries `sub` and no email address; who is signed in, as the market knows them, comes from whoami (`whoami.rs`).

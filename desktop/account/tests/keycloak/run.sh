@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts Keycloak 26.8.2 with realm-market.json (studio-essentials as hpg-infra-cloud's tofu/keycloak/clients.tf
+# Starts Keycloak 26.8.2 with realm-market.json (studio-essentials as eval-infra's tofu/keycloak/clients.tf
 # defines it, enabled) and runs the ignored sign-in test against it (src/e2e.rs).
 # Usage, from desktop/account: sh tests/keycloak/run.sh
 set -eu

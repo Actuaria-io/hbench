@@ -158,7 +158,7 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
 ## Account sign-in
 
 The app signs in to the Actuaria account (Keycloak realm `market` on `auth.actuaria.io`) as the public client
-`studio-essentials`. The client is defined in Actuaria-io/hpg-infra-cloud, `tofu/keycloak/clients.tf`, and managed
+`studio-essentials`. The client is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`, and managed
 there only. **It is disabled until the market's Gate B step B1a**, so a sign-in against `auth.actuaria.io` ends on
 Keycloak's error page until then. What the app relies on:
 
@@ -172,7 +172,7 @@ Keycloak's error page until then. What the app relies on:
 | Consent | Required: the person grants the scopes on Keycloak's page once | |
 | Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). Until whoami's public route is open, the app shows only "Signed in" | `whoami.rs` |
 
-Test the sign-in against Keycloak 26.8.2 with a realm that holds the client as hpg-infra-cloud defines it, enabled
+Test the sign-in against Keycloak 26.8.2 with a realm that holds the client as eval-infra defines it, enabled
 (`desktop/account/tests/keycloak/realm-market.json`), a scripted browser and a stand-in whoami. It needs Docker:
 
 ```sh

@@ -1,4 +1,4 @@
-//! The sign-in against a real Keycloak whose `market` realm holds `studio-essentials` as hpg-infra-cloud defines it
+//! The sign-in against a real Keycloak whose `market` realm holds `studio-essentials` as eval-infra defines it
 //! (tests/keycloak/realm-market.json), with a scripted browser (tests/keycloak/browser.py) and a stand-in whoami.
 //! Ignored by default; `sh tests/keycloak/run.sh` starts Keycloak and runs it.
 
