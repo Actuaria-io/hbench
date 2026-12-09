@@ -1,4 +1,5 @@
-//! The ID token's claims: who signed in.
+//! The ID token's claims: who signed in (`sub`). The client is given the `basic` scope only, so the token carries no
+//! email address or name; what the app shows comes from whoami (`whoami.rs`).
 //!
 //! The signature is not checked. The app gets the ID token straight from the token endpoint, over TLS to
 //! auth.actuaria.io (no redirects, see `token::post`), which OpenID Connect Core (3.1.3.7, step 6) accepts in place of
@@ -12,12 +13,12 @@ use crate::Error;
 
 /// Leeway for clocks that are a little off.
 const SKEW_SECS: u64 = 120;
-const MAX_EMAIL: usize = 254;
+/// Keycloak's `sub` is a UUID; anything far longer is not one of its tokens.
+const MAX_SUB: usize = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub sub: String,
-    pub email: String,
 }
 
 #[derive(Deserialize)]
@@ -35,16 +36,14 @@ struct Claims {
     sub: String,
     azp: Option<String>,
     nonce: Option<String>,
-    email: Option<String>,
-    preferred_username: Option<String>,
 }
 
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Check `id_token`'s claims (and its nonce, when one is expected) and say who it is for.
-pub fn identity(id_token: &str, nonce: Option<&str>, now: u64) -> Result<Identity, Error> {
+/// Check `id_token`'s claims against the realm's `issuer` (and its nonce, when one is expected) and say who it is for.
+pub fn identity(id_token: &str, issuer: &str, nonce: Option<&str>, now: u64) -> Result<Identity, Error> {
     let bad = |why: &str| Error::Invalid(format!("the ID token {why}"));
     let mut parts = id_token.split('.');
     let (Some(_), Some(payload), Some(_), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
@@ -52,7 +51,7 @@ pub fn identity(id_token: &str, nonce: Option<&str>, now: u64) -> Result<Identit
     };
     let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).map_err(|_| bad("is malformed"))?;
     let c: Claims = serde_json::from_slice(&bytes).map_err(|_| bad("is missing claims"))?;
-    if c.iss != crate::ISSUER {
+    if c.iss != issuer {
         return Err(bad("is from another issuer"));
     }
     let for_us = match &c.aud {
@@ -70,16 +69,10 @@ pub fn identity(id_token: &str, nonce: Option<&str>, now: u64) -> Result<Identit
     {
         return Err(bad("doesn't belong to this sign-in"));
     }
-    if c.sub.is_empty() {
+    if c.sub.is_empty() || c.sub.len() > MAX_SUB || c.sub.chars().any(|ch| ch.is_control()) {
         return Err(bad("names no one"));
     }
-    let email = c
-        .email
-        .or(c.preferred_username)
-        .map(|e| e.trim().chars().filter(|ch| !ch.is_control()).collect::<String>())
-        .filter(|e| !e.is_empty() && e.len() <= MAX_EMAIL)
-        .ok_or_else(|| bad("has no email address"))?;
-    Ok(Identity { sub: c.sub, email })
+    Ok(Identity { sub: c.sub })
 }
 
 #[cfg(test)]
@@ -94,7 +87,7 @@ mod tests {
 
     fn good() -> serde_json::Value {
         json!({"iss": crate::ISSUER, "aud": crate::CLIENT_ID, "azp": crate::CLIENT_ID, "exp": 2_000, "sub": "u-1",
-               "nonce": "n1", "email": "ada@example.com", "preferred_username": "ada"})
+               "nonce": "n1"})
     }
 
     fn with(k: &str, v: serde_json::Value) -> String {
@@ -105,14 +98,13 @@ mod tests {
 
     #[test]
     fn reads_who_signed_in() {
-        let who = identity(&token(good()), Some("n1"), 1_000).unwrap();
-        assert_eq!(who, Identity { sub: "u-1".into(), email: "ada@example.com".into() });
+        let who = identity(&token(good()), crate::ISSUER, Some("n1"), 1_000).unwrap();
+        assert_eq!(who, Identity { sub: "u-1".into() });
         // On refresh there is no nonce to check.
-        assert!(identity(&token(good()), None, 1_000).is_ok());
-        assert!(identity(&with("aud", json!(["account", crate::CLIENT_ID])), Some("n1"), 1_000).is_ok());
-        let mut c = good();
-        c.as_object_mut().unwrap().remove("email");
-        assert_eq!(identity(&token(c), None, 1_000).unwrap().email, "ada");
+        assert!(identity(&token(good()), crate::ISSUER, None, 1_000).is_ok());
+        assert!(identity(&with("aud", json!(["account", crate::CLIENT_ID])), crate::ISSUER, Some("n1"), 1_000).is_ok());
+        // The client's tokens carry no email address (the `basic` scope): none is needed.
+        assert!(identity(&with("email", json!("ada@example.com")), crate::ISSUER, None, 1_000).is_ok());
     }
 
     #[test]
@@ -126,12 +118,12 @@ mod tests {
             (with("nonce", serde_json::Value::Null), Some("n1"), 1_000),
             (token(good()), Some("n1"), 2_000 + SKEW_SECS + 1),
             (with("sub", json!("")), Some("n1"), 1_000),
-            (with("email", json!("")), Some("n1"), 1_000),
+            (with("sub", json!("x".repeat(MAX_SUB + 1))), Some("n1"), 1_000),
             ("a.b".to_string(), None, 1_000),
             ("a.b.c.d".to_string(), None, 1_000),
             ("a.!!!.c".to_string(), None, 1_000),
         ] {
-            assert!(matches!(identity(&t, nonce, now), Err(Error::Invalid(_))), "{t}");
+            assert!(matches!(identity(&t, crate::ISSUER, nonce, now), Err(Error::Invalid(_))), "{t}");
         }
     }
 }

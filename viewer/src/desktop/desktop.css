@@ -1069,7 +1069,7 @@ button.dk-status__item:focus-visible {
 .dk-account {
   display: contents;
 }
-.dk-account__initial {
+.dk-account__avatar {
   display: grid;
   place-items: center;
   width: 24px;
@@ -1079,7 +1079,7 @@ button.dk-status__item:focus-visible {
   color: var(--color-accent);
   font: 600 var(--text-xs) / 1 var(--font-body);
 }
-.dk-account__initial--lg {
+.dk-account__avatar--lg {
   flex: none;
   width: 32px;
   height: 32px;

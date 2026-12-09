@@ -3,15 +3,16 @@
 //! page's view of it.
 //!
 //! The page asks with `/__actuaria/account?do=signin|cancel|signout|manage|dismiss` and gets
-//! `window.__ACTUARIA_ACCOUNT__` (`state`: signed-out | signing-in | signed-in, `email`, `error`) with an
-//! `actuaria:account` event. Tokens never reach the page: it sees the email address and nothing else.
+//! `window.__ACTUARIA_ACCOUNT__` (`state`: signed-out | signing-in | signed-in, `context`, `error`) with an
+//! `actuaria:account` event. Tokens never reach the page: it sees the context whoami named ("Personal", or a
+//! company's name; null until whoami answers) and nothing else.
 //!
 //! Sign-in happens in the default browser, which comes back to a one-shot listener on 127.0.0.1. The refresh token
-//! (an offline token) is kept in the OS keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service
+//! (an offline token, DPoP-bound to a key made at sign-in and kept with it) is kept in the OS keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service
 //! on Linux); without a keychain the sign-in lasts until the app quits. At launch the kept session is checked with
 //! the server: a revoked or expired one is forgotten, and offline the app stays signed in.
 
-use actuaria_account::{self as acct, Error, Session};
+use actuaria_account::{self as acct, Error, Server, Session};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,15 +28,15 @@ const KEYCHAIN_USER: &str = "actuaria-account";
 struct View {
     /// signed-out | signing-in | signed-in
     state: &'static str,
-    email: Option<String>,
+    context: Option<String>,
     error: Option<String>,
 }
 
 impl View {
     fn of(session: Option<&Session>, error: Option<String>) -> View {
         match session {
-            Some(s) => View { state: "signed-in", email: Some(s.email.clone()), error },
-            None => View { state: "signed-out", email: None, error },
+            Some(s) => View { state: "signed-in", context: s.context.clone(), error },
+            None => View { state: "signed-out", context: None, error },
         }
     }
 }
@@ -52,7 +53,7 @@ struct Inner {
 impl Inner {
     fn view(&self) -> View {
         if self.attempt.is_some() {
-            return View { state: "signing-in", email: self.session.as_ref().map(|s| s.email.clone()), error: None };
+            return View { state: "signing-in", context: self.session.as_ref().and_then(|s| s.context.clone()), error: None };
         }
         View::of(self.session.as_ref(), self.error.clone())
     }
@@ -99,7 +100,7 @@ pub fn setup(app: &AppHandle) {
         let Some(kept) = load() else { return };
         app.state::<Accounts>().0.lock().unwrap().session = Some(kept.clone());
         push(&app);
-        let checked = acct::resume(&kept);
+        let checked = acct::resume(&Server::actuaria(), &kept);
         {
             let st = app.state::<Accounts>();
             let mut i = st.0.lock().unwrap();
@@ -163,6 +164,7 @@ fn sign_in(app: &AppHandle) {
     std::thread::spawn(move || {
         let opener = app.clone();
         let result = acct::sign_in(
+            &Server::actuaria(),
             |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
             || flag.load(Ordering::SeqCst),
             acct::SIGN_IN_TIMEOUT,
@@ -215,7 +217,7 @@ fn sign_out(app: &AppHandle) {
     forget();
     push(app);
     if let Some(s) = session {
-        match acct::sign_out(&s) {
+        match acct::sign_out(&Server::actuaria(), &s) {
             Ok(()) => crate::app_log(app, "account: signed out"),
             Err(e) => crate::app_log(app, &format!("account: signed out here; the server wasn't told: {e}")),
         }
@@ -227,17 +229,20 @@ mod tests {
     use super::*;
 
     fn session(sub: &str) -> Session {
-        Session { refresh_token: "r".into(), sub: sub.into(), email: format!("{sub}@example.com") }
+        Session { refresh_token: "r".into(), dpop_key: "k".into(), sub: sub.into(), context: Some("Personal".into()) }
     }
 
     #[test]
-    fn the_page_sees_the_state_and_the_email_only() {
+    fn the_page_sees_the_state_and_the_context_only() {
         let mut i = Inner::default();
-        assert_eq!(serde_json::to_value(i.view()).unwrap(), serde_json::json!({"state":"signed-out","email":null,"error":null}));
+        assert_eq!(serde_json::to_value(i.view()).unwrap(), serde_json::json!({"state":"signed-out","context":null,"error":null}));
         i.session = Some(session("ada"));
         let v = serde_json::to_value(i.view()).unwrap();
-        assert_eq!(v, serde_json::json!({"state":"signed-in","email":"ada@example.com","error":null}));
-        assert!(!v.to_string().contains("\"r\""), "no token in the view");
+        assert_eq!(v, serde_json::json!({"state":"signed-in","context":"Personal","error":null}));
+        assert!(!v.to_string().contains("\"r\"") && !v.to_string().contains("\"k\""), "no token or key in the view");
+        assert!(!v.to_string().contains("ada"), "no subject in the view");
+        i.session.as_mut().unwrap().context = None;
+        assert_eq!(serde_json::to_value(i.view()).unwrap()["context"], serde_json::Value::Null, "signed in before whoami answers");
         i.attempt = Some(Arc::new(AtomicBool::new(false)));
         i.error = Some("old".into());
         assert_eq!(i.view().state, "signing-in");

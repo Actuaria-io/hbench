@@ -2,7 +2,9 @@
 //! the browser's `GET /callback?code=..&state=..` and answers it with a page saying to go back to the app.
 //!
 //! Anything else that connects is answered and otherwise ignored: other paths, and callbacks whose `state` isn't
-//! this attempt's (so another local program can't feed the app a code of its own, nor end the wait).
+//! this attempt's (so another local program can't feed the app a code of its own, nor end the wait). A callback with
+//! this attempt's `state` must also name the realm as its `iss` (RFC 9207; Keycloak sends it): one that names
+//! another issuer, or none, ends the attempt without redeeming the code (a mix-up).
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -34,7 +36,7 @@ impl Loopback {
     }
 
     /// Wait for this attempt's callback and return its code.
-    pub fn wait(self, state: &str, deadline: Instant, cancelled: &dyn Fn() -> bool) -> Result<String, Error> {
+    pub fn wait(self, state: &str, issuer: &str, deadline: Instant, cancelled: &dyn Fn() -> bool) -> Result<String, Error> {
         loop {
             if cancelled() {
                 return Err(Error::Cancelled);
@@ -44,7 +46,7 @@ impl Loopback {
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    if let Some(outcome) = serve(stream, state) {
+                    if let Some(outcome) = serve(stream, state, issuer) {
                         return outcome;
                     }
                 }
@@ -70,8 +72,8 @@ pub enum Verdict {
     Failed(String),
 }
 
-/// Judge a request target (`/callback?...`) against the attempt's `state`.
-pub fn judge(target: &str, state: &str) -> Verdict {
+/// Judge a request target (`/callback?...`) against the attempt's `state` and the realm's issuer.
+pub fn judge(target: &str, state: &str, issuer: &str) -> Verdict {
     if !target.starts_with('/') || target.starts_with("//") {
         return Verdict::NotFound;
     }
@@ -88,6 +90,9 @@ pub fn judge(target: &str, state: &str) -> Verdict {
     let get = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     if get("state") != Some(state) || state.is_empty() {
         return Verdict::Ignore;
+    }
+    if get("iss") != Some(issuer) {
+        return Verdict::Failed("the answer didn't come from the Actuaria account.".into());
     }
     if let Some(err) = get("error") {
         let why = match (err, get("error_description")) {
@@ -108,12 +113,12 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 /// Read one request's target from `stream`, answer it, and say whether the wait is over.
-fn serve(mut stream: TcpStream, state: &str) -> Option<Result<String, Error>> {
+fn serve(mut stream: TcpStream, state: &str, issuer: &str) -> Option<Result<String, Error>> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
     let target = read_target(&mut stream)?;
-    let verdict = judge(&target, state);
+    let verdict = judge(&target, state, issuer);
     let (status, page, outcome) = match verdict {
         Verdict::NotFound => ("404 Not Found", page_not_found(), None),
         Verdict::Ignore => ("400 Bad Request", page_ignored(), None),
@@ -192,33 +197,50 @@ fn page_not_found() -> String {
 mod tests {
     use super::*;
 
+    const ISS: &str = "https://auth.actuaria.io/realms/market";
+    const I: &str = "iss=https%3A%2F%2Fauth.actuaria.io%2Frealms%2Fmarket";
+
+    /// `judge` with the realm's issuer, its `iss` added to the query unless the query names one.
+    fn j(target: &str, state: &str) -> Verdict {
+        let t = if target.contains("iss=") || !target.starts_with("/callback?") { target.to_string() } else { format!("{target}&{I}") };
+        judge(&t, state, ISS)
+    }
+
     #[test]
     fn takes_only_this_attempts_code() {
         let s = "st4te";
-        assert_eq!(judge("/callback?state=st4te&code=abc&session_state=x&iss=y", s), Verdict::Code("abc".into()));
-        assert_eq!(judge("/callback?code=abc&state=other", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?code=abc", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?state=st4te", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?state=st4te&code=", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?state=st4te&code=a&code=b", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?state=st4te&state=st4te&code=a", s), Verdict::Ignore);
-        assert_eq!(judge("/callback?state=&code=a", ""), Verdict::Ignore);
-        assert_eq!(judge("/favicon.ico", s), Verdict::NotFound);
-        assert_eq!(judge("/callback/x?state=st4te&code=a", s), Verdict::NotFound);
-        assert_eq!(judge("//evil.com/callback?state=st4te&code=a", s), Verdict::NotFound);
-        assert_eq!(judge("http://evil.com/callback?state=st4te&code=a", s), Verdict::NotFound);
+        assert_eq!(j("/callback?state=st4te&code=abc&session_state=x", s), Verdict::Code("abc".into()));
+        assert_eq!(j("/callback?code=abc&state=other", s), Verdict::Ignore);
+        assert_eq!(j("/callback?code=abc", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=st4te", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=st4te&code=", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=st4te&code=a&code=b", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=st4te&state=st4te&code=a", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=&code=a", ""), Verdict::Ignore);
+        assert_eq!(j("/favicon.ico", s), Verdict::NotFound);
+        assert_eq!(j("/callback/x?state=st4te&code=a", s), Verdict::NotFound);
+        assert_eq!(j("//evil.com/callback?state=st4te&code=a", s), Verdict::NotFound);
+        assert_eq!(j("http://evil.com/callback?state=st4te&code=a", s), Verdict::NotFound);
     }
 
     #[test]
     fn an_error_ends_the_attempt_only_with_its_state() {
         let s = "st4te";
-        assert_eq!(judge("/callback?state=st4te&error=access_denied", s), Verdict::Failed("you cancelled it on the sign-in page.".into()));
-        assert_eq!(
-            judge("/callback?state=st4te&error=invalid_scope&error_description=Bad%20scope", s),
-            Verdict::Failed("Bad scope.".into())
-        );
-        assert_eq!(judge("/callback?state=st4te&error=temporarily_unavailable", s), Verdict::Failed("temporarily_unavailable.".into()));
-        assert_eq!(judge("/callback?state=nope&error=access_denied", s), Verdict::Ignore);
+        assert_eq!(j("/callback?state=st4te&error=access_denied", s), Verdict::Failed("you cancelled it on the sign-in page.".into()));
+        assert_eq!(j("/callback?state=st4te&error=invalid_scope&error_description=Bad%20scope", s), Verdict::Failed("Bad scope.".into()));
+        assert_eq!(j("/callback?state=st4te&error=temporarily_unavailable", s), Verdict::Failed("temporarily_unavailable.".into()));
+        assert_eq!(j("/callback?state=nope&error=access_denied", s), Verdict::Ignore);
+    }
+
+    #[test]
+    fn this_attempts_callback_must_name_the_realm() {
+        let s = "st4te";
+        let mixed = Verdict::Failed("the answer didn't come from the Actuaria account.".into());
+        assert_eq!(judge("/callback?state=st4te&code=abc", s, ISS), mixed, "no iss");
+        assert_eq!(judge("/callback?state=st4te&code=abc&iss=https%3A%2F%2Fevil.example%2Frealms%2Fmarket", s, ISS), mixed);
+        assert_eq!(judge(&format!("/callback?state=st4te&code=abc&{I}&{I}"), s, ISS), Verdict::Ignore, "iss twice");
+        // Someone else's callback with a wrong iss neither completes nor ends the wait.
+        assert_eq!(judge("/callback?state=other&code=abc", s, ISS), Verdict::Ignore);
     }
 
     #[test]
@@ -243,12 +265,12 @@ mod tests {
         let l = Loopback::bind().unwrap();
         let uri = l.redirect_uri();
         let port: u16 = uri.trim_start_matches("http://127.0.0.1:").trim_end_matches("/callback").parse().unwrap();
-        let waiter = std::thread::spawn(move || l.wait("s1", Instant::now() + Duration::from_secs(20), &|| false));
+        let waiter = std::thread::spawn(move || l.wait("s1", ISS, Instant::now() + Duration::from_secs(20), &|| false));
         assert!(get(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
         assert!(get(port, "/callback?state=s0&code=forged").starts_with("HTTP/1.1 400"));
         // An idle connection (a browser's preconnect) doesn't hold the listener for good.
         let idle = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        let ok = get(port, "/callback?state=s1&code=c0de");
+        let ok = get(port, &format!("/callback?state=s1&code=c0de&{I}"));
         assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
         assert!(ok.contains("Referrer-Policy: no-referrer"));
         drop(idle);
@@ -258,8 +280,8 @@ mod tests {
     #[test]
     fn stops_when_cancelled_or_late() {
         let l = Loopback::bind().unwrap();
-        assert_eq!(l.wait("s", Instant::now() + Duration::from_secs(20), &|| true), Err(Error::Cancelled));
+        assert_eq!(l.wait("s", ISS, Instant::now() + Duration::from_secs(20), &|| true), Err(Error::Cancelled));
         let l = Loopback::bind().unwrap();
-        assert_eq!(l.wait("s", Instant::now(), &|| false), Err(Error::TimedOut));
+        assert_eq!(l.wait("s", ISS, Instant::now(), &|| false), Err(Error::TimedOut));
     }
 }
