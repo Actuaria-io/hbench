@@ -11,6 +11,7 @@ import { APP_NAME, desktopInfo, isMac, native, onCommand } from "./bridge";
 import { UpdatePrompt, UpdateStatus, useUpdate } from "./Update";
 import { InstallDialog } from "./Install";
 import { RunLinkListener } from "./RunLink";
+import { AccountButton } from "./Account";
 
 const SIDE_KEY = "hb:dk-side";
 const TABS_KEY = "hb:dk-tabs";
@@ -327,6 +328,7 @@ export function DesktopChrome({
           <Icon.Search size={22} />
         </ActivityButton>
         <div className="dk-activity__spacer" />
+        <AccountButton />
         <ActivityButton label={mode === "dark" ? "Light theme" : "Dark theme"} kind="page" onClick={toggleMode}>
           {mode === "dark" ? <Icon.Sun size={20} /> : <Icon.Moon size={20} />}
         </ActivityButton>

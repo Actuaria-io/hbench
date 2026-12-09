@@ -1,0 +1,107 @@
+{
+  "realm": "market",
+  "enabled": true,
+  "sslRequired": "none",
+  "organizationsEnabled": true,
+  "registrationAllowed": false,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "offlineSessionIdleTimeout": 604800,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 2592000,
+  "clients": [
+    {
+      "clientId": "studio-essentials",
+      "name": "Actuaria Studio Essentials",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "consentRequired": true,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://127.0.0.1/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false",
+        "use.refresh.tokens": "true",
+        "display.on.consent.screen": "true",
+        "post.logout.redirect.uris": ""
+      },
+      "defaultClientScopes": ["basic"],
+      "optionalClientScopes": ["offline_access", "organization"],
+      "protocolMappers": [
+        {
+          "name": "registry token endpoint",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "https://registry.actuaria.io/token",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "studio-essentials": [
+        { "name": "dpop-refresh-token-binding", "description": "Marks the client for the dpop-refresh-token-binding client policy (T-2). Held by no one." }
+      ]
+    }
+  },
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "dpop-refresh-token-binding",
+        "description": "T-2: a DPoP proof on every token request, the refresh token alone bound to its key (public clients).",
+        "executors": [
+          {
+            "executor": "dpop-bind-enforcer",
+            "configuration": {
+              "auto-configure": "false",
+              "enforce-authorization-code-binding-to-dpop": "false",
+              "allow-only-refresh-token-binding": "true"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "dpop-refresh-token-binding",
+        "enabled": true,
+        "conditions": [
+          { "condition": "client-roles", "configuration": { "roles": ["dpop-refresh-token-binding"] } },
+          { "condition": "client-access-type", "configuration": { "type": ["public"] } }
+        ],
+        "profiles": ["dpop-refresh-token-binding"]
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "pat",
+      "enabled": true,
+      "email": "pat@example.com",
+      "emailVerified": true,
+      "firstName": "Pat",
+      "lastName": "Example",
+      "realmRoles": ["default-roles-market", "offline_access"],
+      "credentials": [{ "type": "password", "value": "pat-password-e2e", "temporary": false }]
+    }
+  ]
+}

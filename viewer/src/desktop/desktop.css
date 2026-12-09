@@ -1063,3 +1063,146 @@ button.dk-status__item:focus-visible {
   background: var(--dk-row-hover);
   box-shadow: inset 0 0 0 1px var(--color-rule-2);
 }
+
+/* ── Account ──────────────────────────────────────────────────────────────── */
+/* The button sits at the foot of the activity bar; its panel opens beside the bar, level with it. */
+.dk-account {
+  display: contents;
+}
+.dk-account__avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-accent-wash);
+  color: var(--color-accent);
+  font: 600 var(--text-xs) / 1 var(--font-body);
+}
+.dk-account__avatar--lg {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: var(--text-sm);
+}
+.dk-account__badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
+.dk-account__dot {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-bad);
+  box-shadow: 0 0 0 2px var(--dk-activity-bg);
+}
+.dk-account__panel {
+  position: fixed;
+  left: calc(var(--dk-activity-w) + 6px);
+  bottom: calc(var(--dk-status-h) + 52px);
+  z-index: var(--z-toast);
+  width: min(300px, calc(100vw - var(--dk-activity-w) - 2 * var(--space-md)));
+  padding: 12px 14px;
+  border: 1px solid var(--color-rule-2);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-pop);
+  animation: dk-account-in 160ms var(--ease-out);
+}
+@keyframes dk-account-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-account__panel {
+    animation: none;
+  }
+}
+.dk-account__title {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.dk-account__text {
+  margin: 4px 0 0;
+  color: var(--color-ink-2);
+  line-height: 1.45;
+}
+.dk-account__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--color-bad-wash);
+  color: var(--color-bad);
+  line-height: 1.4;
+}
+.dk-account__error svg {
+  flex: none;
+  margin-top: 2px;
+}
+.dk-account__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.dk-account__who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.dk-account__id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.dk-account__id strong {
+  font-weight: 600;
+}
+.dk-account__id span {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+.dk-account__items {
+  display: flex;
+  flex-direction: column;
+  margin: 6px -8px -4px;
+}
+.dk-account__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-account__item:hover {
+  background: var(--dk-row-hover);
+}
+.dk-account__item:focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.dk-account__item svg {
+  color: var(--color-faint);
+}

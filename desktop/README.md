@@ -25,6 +25,13 @@ with [Tauri 2](https://tauri.app).
   killed, the server stops.
 - Settings (`settings.json`) live in the app config dir and the server log (`hbench-view.log`) in the app log dir.
   On first launch the app opens `~/Actuaria`.
+- Signing in to the Actuaria account (the one market.actuaria.io uses) is optional: the account button at the foot
+  of the activity bar. Sign-in happens in the default browser, against Keycloak (`auth.actuaria.io`, realm
+  `market`), with the authorization code flow and PKCE; the browser hands the code back to a one-shot listener on
+  `127.0.0.1` (RFC 8252). The app keeps the refresh token (an offline token) in the OS keychain (Keychain,
+  Credential Manager, the Secret Service) and checks it at launch; the page only ever sees the email address.
+  **Sign out** forgets the token and revokes it. The protocol lives in `desktop/account`, which builds and tests
+  without the webview; see [Account sign-in](#account-sign-in) for the client the realm needs.
 - When a run finishes, the app shows a toast if its window is focused, or a system notification if it is in
   the background.
 - The window title names the open tab and the folder, e.g. `Compare — my-evals`.
@@ -147,3 +154,30 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
   with `SHA256SUMS`. The app has been built in CI but not yet launched on Windows.
   Unlike on macOS and Linux, a crash or a kill of the app leaves its `hbench view` running; a normal quit
   stops it.
+
+## Account sign-in
+
+The app signs in to the Actuaria account (Keycloak realm `market` on `auth.actuaria.io`) as the public client
+`studio-essentials`. The client is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`, and managed
+there only. **It is disabled until the market's Gate B step B1a**, so a sign-in against `auth.actuaria.io` ends on
+Keycloak's error page until then. What the app relies on:
+
+| Setting | Value | In the app |
+| --- | --- | --- |
+| Flow | Authorization code, PKCE `S256`, in the system browser | `desktop/account/src/oidc.rs` |
+| Redirect URI | `http://127.0.0.1/callback` (Keycloak takes any port on a loopback redirect, RFC 8252 §7.3); the callback must carry the realm's `iss` (RFC 9207) | `loopback.rs` |
+| Scopes | `basic` by default; `offline_access` and `organization` optional. The app asks for `openid offline_access`: any other scope is refused with `invalid_scope`, and no `organization` scope means the personal context | `SCOPE` in `lib.rs` |
+| DPoP | The realm's client policy refuses a code redemption, refresh or revocation without a proof, and binds the refresh token to the proof's key. The app makes a P-256 key at each sign-in and keeps it with the refresh token | `dpop.rs`, `token.rs` |
+| Refresh tokens | Offline, rotated on every use (reuse 0), 7 days idle, 30 days at most | `resume` in `lib.rs` |
+| Consent | Required: the person grants the scopes on Keycloak's page once | |
+| Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). Until whoami's public route is open, the app shows only "Signed in" | `whoami.rs` |
+
+Test the sign-in against Keycloak 26.8.2 with a realm that holds the client as eval-infra defines it, enabled
+(`desktop/account/tests/keycloak/realm-market.json`), a scripted browser and a stand-in whoami. It needs Docker:
+
+```sh
+cd desktop/account && sh tests/keycloak/run.sh
+```
+
+Keep `realm-market.json` in step with `clients.tf` when the client changes. Debug builds keep their own keychain
+entry (`io.actuaria.studio.dev`), so they never touch the installed app's sign-in.
