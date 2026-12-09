@@ -87,7 +87,7 @@ export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: 
             )}
           </Field>
         ) : (
-          <Text label="Model" required value={agent.model} onChange={(model) => onChange({ ...agent, model })} placeholder="as the server names it" mono autoComplete="off" help="Connect to list the server's models." />
+          <Text label="Model" required value={agent.model} onChange={(model) => onChange({ ...agent, model })} placeholder="as the server names it" mono autoComplete="off" help="Connect to list its models." />
         )}
         <Text
           label="API key"
