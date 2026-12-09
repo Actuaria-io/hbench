@@ -30,10 +30,16 @@ export function useUrlState() {
   return { params, get, all, set };
 }
 
+/** The last value set for each key while this page has been open. A component shown again (back to a tab) starts
+ * from it, so what `persist` leaves out of localStorage, like a typed API key, lasts until the page is reloaded. */
+const live = new Map<string, unknown>();
+
 /** localStorage-backed state (column visibility, view toggles). `persist` picks what of a value is written (the
- * whole value by default): the state keeps all of it, the next visit starts from what was written. */
+ * whole value by default): the state keeps all of it, and so does the page until it is reloaded; the next visit
+ * starts from what was written. */
 export function useStored<T>(key: string, initial: T, persist: (v: T) => T = (v) => v): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
+    if (live.has(key)) return live.get(key) as T;
     try {
       const s = localStorage.getItem(`hb:${key}`);
       return s == null ? initial : (JSON.parse(s) as T);
@@ -44,6 +50,7 @@ export function useStored<T>(key: string, initial: T, persist: (v: T) => T = (v)
   const set = useCallback(
     (x: T) => {
       setV(x);
+      live.set(key, x);
       localStorage.setItem(`hb:${key}`, JSON.stringify(persist(x)));
     },
     [key],
