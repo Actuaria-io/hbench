@@ -83,9 +83,12 @@ run beside an installed copy of the app without handing over to it. Quit the pac
 replaces it.
 
 **Preview builds.** CI's Desktop App jobs keep the debug app they build as an artifact for 7 days, for every pull
-request and push (`Actuaria-Studio-Essentials-preview-…`, linked from the run's summary), so a change can be tried
-before it is approved. To build a branch without a pull request: `gh workflow run ci.yml --ref <branch>`. They are
-unsigned and never update; signing and the update feeds stay with the release.
+request and push (`Actuaria-Studio-Essentials-…-preview`), so a change can be tried before it is approved. The
+Preview Build Report job lists them in the run's summary with the commits, changed files and description and, when
+the account panel changed, its screenshots (kept on the `ci-previews` branch so they show); on the repository's own
+pull requests the report is also one comment that each push updates. To build a branch without a pull request:
+`gh workflow run ci.yml --ref <branch>`. They are unsigned and never update; signing and the update feeds stay with
+the release.
 
 `npm run sidecar` builds hbench and copies it to `src-tauri/binaries/hbench-<target triple>`, where Tauri picks
 it up. hbench embeds the viewer from `viewer/dist`. After changing `viewer/src`, run `npm run build` in `viewer/`
