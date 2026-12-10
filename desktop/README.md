@@ -27,7 +27,8 @@ with [Tauri 2](https://tauri.app).
   On first launch the app opens `~/Actuaria`.
 - Signing in to the Actuaria account (the one market.actuaria.io uses) is optional: the account button at the foot
   of the activity bar. Like the account site and the Marketplace, it offers **Continue with Google**, **Continue with
-  email** and **Create account**; all three are the same sign-in, and only the first page Keycloak shows differs.
+  GitHub**, **Continue with email** and **Create account**; all are the same sign-in, and only the first page
+  Keycloak shows differs.
   Sign-in happens in the default browser, against Keycloak (`auth.actuaria.io`, realm
   `market`), with the authorization code flow and PKCE; the browser hands the code back to a one-shot listener on
   `127.0.0.1` (RFC 8252). The app keeps the refresh token (an offline token) in the OS keychain (Keychain,
@@ -168,7 +169,7 @@ What the app relies on:
 | Setting | Value | In the app |
 | --- | --- | --- |
 | Flow | Authorization code, PKCE `S256`, in the system browser | `desktop/account/src/oidc.rs` |
-| Entry | One flow for signing in and creating an account (`Intent`): Keycloak's sign-in page; `kc_idp_hint=google`; or `prompt=create`, its registration form, open while the realm's registration gate is (eval-infra `var.self_registration`). The page names one of `signin`, `google`, `create` and passes nothing else | `Intent` in `oidc.rs` |
+| Entry | One flow for signing in and creating an account (`Intent`): Keycloak's sign-in page; `kc_idp_hint=google` or `kc_idp_hint=github` (eval-infra#333); or `prompt=create`, its registration form, open while the realm's registration gate is (eval-infra `var.self_registration`). The page names one of `signin`, `google`, `github`, `create` and passes nothing else | `Intent` in `oidc.rs` |
 | Redirect URI | `http://127.0.0.1/callback` (Keycloak takes any port on a loopback redirect, RFC 8252 §7.3); the callback must carry the realm's `iss` (RFC 9207) | `loopback.rs` |
 | Scopes | `basic` by default; `offline_access` and `organization` optional. The app asks for `openid offline_access`: any other scope is refused with `invalid_scope`, and no `organization` scope means the personal context | `SCOPE` in `lib.rs` |
 | DPoP | The realm's client policy refuses a code redemption, refresh or revocation without a proof, and binds the refresh token to the proof's key. The app makes a P-256 key at each sign-in and keeps it with the refresh token | `dpop.rs`, `token.rs` |

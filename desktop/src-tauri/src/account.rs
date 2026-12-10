@@ -2,14 +2,14 @@
 //! protocol is in the `actuaria-account` crate (desktop/account); this keeps the state, the OS keychain entry and the
 //! page's view of it.
 //!
-//! The page asks with `/__actuaria/account?do=signin|google|create|cancel|signout|manage|dismiss` and gets
+//! The page asks with `/__actuaria/account?do=signin|google|github|create|cancel|signout|manage|dismiss` and gets
 //! `window.__ACTUARIA_ACCOUNT__` (`state`: signed-out | signing-in | signed-in, `intent` while signing in, `context`,
 //! `error`) with an `actuaria:account` event. Tokens never reach the page: it sees the context whoami named
 //! ("Personal", or a company's name; null until whoami answers) and nothing else.
 //!
 //! Signing in and creating an account are one flow (`acct::Intent`): `signin` opens Keycloak's sign-in page,
-//! `google` goes straight to Google, `create` opens the registration form. The page names one of these words and
-//! nothing more: no address or other text of the page's reaches the authorization request.
+//! `google` and `github` go straight to that provider, `create` opens the registration form. The page names one of
+//! these words and nothing more: no address or other text of the page's reaches the authorization request.
 //!
 //! Sign-in happens in the default browser, which comes back to a one-shot listener on 127.0.0.1. The refresh token
 //! (an offline token, DPoP-bound to a key made at sign-in and kept with it) is kept in the OS keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service
@@ -32,7 +32,7 @@ const KEYCHAIN_USER: &str = "actuaria-account";
 struct View {
     /// signed-out | signing-in | signed-in
     state: &'static str,
-    /// While signing in: where it started (signin | google | create), so the page can say what to finish.
+    /// While signing in: where it started (signin | google | github | create), so the page can say what to finish.
     #[serde(skip_serializing_if = "Option::is_none")]
     intent: Option<&'static str>,
     context: Option<String>,
@@ -76,6 +76,7 @@ fn word(intent: Intent) -> &'static str {
     match intent {
         Intent::SignIn => "signin",
         Intent::Google => "google",
+        Intent::GitHub => "github",
         Intent::Create => "create",
     }
 }

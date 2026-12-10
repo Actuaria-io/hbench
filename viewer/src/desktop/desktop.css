@@ -1169,7 +1169,7 @@ button.dk-status__item:focus-visible {
   gap: 8px;
   margin-top: 12px;
 }
-/* Signed out: the account site's choices, stacked (Google, an address), and "Create account" under them. */
+/* Signed out: the account site's choices, stacked (Google, GitHub, an address), and "Create account" under them. */
 .dk-account__choices {
   display: flex;
   flex-direction: column;
@@ -1182,7 +1182,8 @@ button.dk-status__item:focus-visible {
   width: 100%;
   height: 30px;
 }
-.dk-account__google {
+.dk-account__google,
+.dk-account__github {
   flex: none;
 }
 .dk-account__create {
