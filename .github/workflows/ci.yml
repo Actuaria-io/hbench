@@ -165,6 +165,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request's merge commit and its base, to see what the pull request changes.
+          fetch-depth: 2
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -185,6 +187,23 @@ jobs:
             npx --no-install rolldown "src/$check.check.ts" --platform node --format esm --file "$RUNNER_TEMP/$name.check.mjs"
             node "$RUNNER_TEMP/$name.check.mjs"
           done
+      - name: See whether the pull request changes the desktop viewer
+        id: desktop
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- src/desktop scripts/account-shots.mjs; then echo changed=false; else echo changed=true; fi >> "$GITHUB_OUTPUT"
+      - name: Screenshot the account panel's states
+        # In the runner's Google Chrome; the PNGs are for the review.
+        if: steps.desktop.outputs.changed == 'true'
+        run: npm run shots:account -- "$RUNNER_TEMP/account-panel"
+      - name: Upload the account panel screenshots
+        if: steps.desktop.outputs.changed == 'true' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: account-panel
+          path: ${{ runner.temp }}/account-panel
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify committed bundle is up to date
         run: |
           git status --porcelain -- dist

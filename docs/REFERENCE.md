@@ -575,6 +575,7 @@ After changing the UI:
 cd viewer && npm install && npm run build      # type-check + rebuild viewer/dist
 npm run dev                                    # hot reload; proxies /api to `hbench view <folder> --port 8091`
 npm run format                                 # Prettier (.prettierrc.json); CI runs `npm run format:check`
+npm run shots:account                          # PNGs of the desktop account panel's states in shots/ (needs Chrome)
 ```
 
 Files listed in `viewer/.prettierignore` predate the Prettier config: format one when you next change it and drop it
