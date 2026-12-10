@@ -161,8 +161,9 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
 
 The app signs in to the Actuaria account (Keycloak realm `market` on `auth.actuaria.io`) as the public client
 `studio-essentials`. The client is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`, and managed
-there only. **It is disabled until the market's Gate B step B1a**, so a sign-in against `auth.actuaria.io` ends on
-Keycloak's error page until then. What the app relies on:
+there only. Gate B step B1a(4) enabled it (Actuaria-io/eval-infra#328). whoami's public route
+(`api.actuaria.io`, Gate B B9) is not open yet, so a signed-in app shows "Signed in" without a context until it is.
+What the app relies on:
 
 | Setting | Value | In the app |
 | --- | --- | --- |
