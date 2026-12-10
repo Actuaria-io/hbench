@@ -358,6 +358,10 @@
 .dk-row__meta {
   color: var(--color-faint);
   font-size: 10.5px;
+  white-space: nowrap;
+}
+.dk-row__err {
+  color: var(--color-bad);
 }
 .dk-twisty {
   display: grid;
@@ -437,9 +441,6 @@
 .dk-dot--ok {
   background: var(--color-good);
 }
-.dk-dot--warn {
-  background: var(--color-warn);
-}
 .dk-dot--fail,
 .dk-dot--bad {
   background: var(--color-bad);
@@ -451,6 +452,17 @@
 .dk-dot--none {
   background: none;
   box-shadow: inset 0 0 0 1.5px var(--color-faint);
+}
+/* A finished job's check, in the same 10px slot. */
+.dk-done {
+  display: grid;
+  place-items: center;
+  width: 10px;
+  flex-shrink: 0;
+  color: var(--color-good);
+}
+.dk-done svg {
+  flex-shrink: 0;
 }
 .dk-spin {
   width: 10px;

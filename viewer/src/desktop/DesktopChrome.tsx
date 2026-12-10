@@ -642,6 +642,7 @@ function JobTree({ jobs, loading, error, collapseAll }: { jobs: JobSummary[] | u
                 <span className="trunc dk-row__label">{j.name}</span>
                 <span className="dk-row__meta mono">
                   {j.n_completed_trials}/{j.n_total_trials}
+                  {j.n_errored_trials > 0 && <span className="dk-row__err"> {j.n_errored_trials} err</span>}
                 </span>
                 <button
                   className="dk-row__act"
@@ -668,8 +669,13 @@ function JobTree({ jobs, loading, error, collapseAll }: { jobs: JobSummary[] | u
 function JobState({ j }: { j: JobSummary }) {
   if (running(j)) return <span className="dk-spin" title="Running" />;
   if (j.stopped_at) return <span className="dk-dot dk-dot--none" title="Stopped before it finished" />;
-  if (j.n_errored_trials > 0) return <span className="dk-dot dk-dot--warn" title={`${j.n_errored_trials} errored`} />;
-  return <span className="dk-dot dk-dot--ok" title="Finished" />;
+  if (!j.finished_at) return <span className="dk-dot dk-dot--none" title="No results yet" />;
+  // Finished is finished, whatever its trials came to: the row's meta counts the errors.
+  return (
+    <span className="dk-done" title={j.n_errored_trials > 0 ? `Finished, ${j.n_errored_trials} errored` : "Finished"}>
+      <Icon.Check size={12} />
+    </span>
+  );
 }
 
 function TrialRows({ job, live }: { job: string; live: boolean }) {
