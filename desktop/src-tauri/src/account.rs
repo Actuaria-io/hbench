@@ -61,7 +61,7 @@ impl Inner {
     fn view(&self) -> View {
         if let Some((_, intent)) = self.attempt {
             let context = self.session.as_ref().and_then(|s| s.context.clone());
-            return View { state: "signing-in", intent: Some(word(intent)), context, error: None };
+            return View { state: "signing-in", intent: Some(intent.word()), context, error: None };
         }
         View::of(self.session.as_ref(), self.error.clone())
     }
@@ -71,15 +71,6 @@ impl Inner {
 pub struct Accounts(Mutex<Inner>);
 
 const CREATE_TIMED_OUT: &str = "We stopped waiting for the browser. If you created your account, sign in with it now.";
-
-fn word(intent: Intent) -> &'static str {
-    match intent {
-        Intent::SignIn => "signin",
-        Intent::Google => "google",
-        Intent::GitHub => "github",
-        Intent::Create => "create",
-    }
-}
 
 fn keychain() -> Option<keyring::Entry> {
     keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER).ok()
@@ -206,7 +197,7 @@ fn sign_in(app: &AppHandle, intent: Intent) {
             match result {
                 Ok(s) => {
                     store(&app, &s);
-                    crate::app_log(&app, &format!("account: signed in ({})", word(intent)));
+                    crate::app_log(&app, &format!("account: signed in ({})", intent.word()));
                     // A session this one replaces is only dropped, not revoked: Keycloak may hold both under
                     // the same browser session, and revoking one would end the other.
                     i.session = Some(s);
