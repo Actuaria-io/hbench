@@ -397,6 +397,8 @@ jobs:
           api "actions/runs/$RUN_ID/artifacts?per_page=100" > artifacts.json
           api "actions/runs/$RUN_ID/jobs?per_page=100" --paginate --jq '.jobs[]' > jobs.jsonl
           if [ -n "$PR" ]; then
+            # The title and description as they are now: the event has them as they were at the push.
+            api "pulls/$PR" > pr.json
             api "pulls/$PR/commits?per_page=100" --paginate --jq '.[]' > commits.jsonl
             api "pulls/$PR/files?per_page=100" --paginate --jq '.[] | del(.patch)' > files.jsonl
           else

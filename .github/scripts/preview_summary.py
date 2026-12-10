@@ -8,7 +8,8 @@ requests, to one comment on the pull request that each push updates.
 The report reads the event ($GITHUB_EVENT_PATH and the other GITHUB_* variables), the needs' results ($NEEDS, as
 toJSON(needs)), $PUBLISH (why the PNGs were not published: "fork", "read-only" or "failed"), and from the data dir
 what the job fetched with gh: artifacts.json (this run's artifacts), jobs.jsonl, commits.jsonl and files.jsonl (one
-object a line), and shots/ (the account panel PNGs, when that artifact exists). The images URL is where the PNGs
+object a line), pr.json (the pull request as it is now, for its current title and description) and shots/ (the
+account panel PNGs, when that artifact exists). The images URL is where the PNGs
 were published, if they were.
 Standard library only; the tests are in test_preview_summary.py.
 """
@@ -140,6 +141,14 @@ def context(env, event):
     else:
         ctx["body"] = (event.get("head_commit") or {}).get("message", "")
     return ctx
+
+
+def with_current_pr(event, current):
+    """The event, with the pull request as the API has it now if the job fetched it: the event's copy is from the
+    push, and the title or description may have been edited since."""
+    if current and event.get("pull_request") and current.get("number") == event["pull_request"].get("number"):
+        return {**event, "pull_request": current}
+    return event
 
 
 def header(ctx):
@@ -331,6 +340,8 @@ def main(argv):
         return 2
     data = Path(argv[1])
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    pr_file = data / "pr.json"
+    event = with_current_pr(event, json.loads(pr_file.read_text()) if pr_file.exists() else None)
     artifacts_file = data / "artifacts.json"
     artifacts = json.loads(artifacts_file.read_text()).get("artifacts", []) if artifacts_file.exists() else []
     shots = sorted(p.name for p in (data / "shots").glob("*.png")) if (data / "shots").is_dir() else []

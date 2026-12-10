@@ -130,6 +130,14 @@ class Context(unittest.TestCase):
             (184, "abcdef1234567890", "ci/preview-builds", "master", False),
         )
 
+    def test_the_current_title_and_description(self):
+        event = pr_event()
+        now = dict(event["pull_request"], title="Edited title", body="Edited body.")
+        ctx = ps.context(dict(ENV, GITHUB_EVENT_NAME="pull_request"), ps.with_current_pr(event, now))
+        self.assertEqual((ctx["title"], ctx["body"]), ("Edited title", "Edited body."))
+        self.assertIs(ps.with_current_pr(event, None), event)
+        self.assertIs(ps.with_current_pr(event, dict(now, number=1)), event)
+
     def test_fork(self):
         self.assertTrue(pr_ctx(fork=True)["fork"])
 
