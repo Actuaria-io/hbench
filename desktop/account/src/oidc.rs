@@ -63,23 +63,27 @@ pub fn challenge(verifier: &str) -> String {
 /// app gets back the same code for the same kind of session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Intent {
-    /// Keycloak's sign-in page: a password, a passkey, Google, and its link to the registration form.
+    /// Keycloak's sign-in page: a password, a passkey, Google, GitHub, and its link to the registration form.
     #[default]
     SignIn,
     /// Straight to Google (`kc_idp_hint=google`). A first sign-in with Google makes the account, while the realm's
     /// registration gate is open (eval-infra `tofu/keycloak/flows.tf`).
     Google,
+    /// Straight to GitHub (`kc_idp_hint=github`, eval-infra#333), as Google: a first sign-in makes the account while
+    /// the registration gate is open.
+    GitHub,
     /// Keycloak's registration form (`prompt=create`, Keycloak 26). Google, if chosen there, gets the realm's own
     /// `select_account` prompt, never `create` (eval-infra `tofu/keycloak/idp.tf`).
     Create,
 }
 
 impl Intent {
-    /// The page's word for it: `signin`, `google` or `create` (`/__actuaria/account?do=..`).
+    /// The page's word for it: `signin`, `google`, `github` or `create` (`/__actuaria/account?do=..`).
     pub fn from_action(what: &str) -> Option<Intent> {
         match what {
             "signin" => Some(Intent::SignIn),
             "google" => Some(Intent::Google),
+            "github" => Some(Intent::GitHub),
             "create" => Some(Intent::Create),
             _ => None,
         }
@@ -114,6 +118,9 @@ impl Request {
             Intent::SignIn => {}
             Intent::Google => {
                 u.query_pairs_mut().append_pair("kc_idp_hint", "google");
+            }
+            Intent::GitHub => {
+                u.query_pairs_mut().append_pair("kc_idp_hint", "github");
             }
             Intent::Create => {
                 u.query_pairs_mut().append_pair("prompt", "create");
@@ -168,13 +175,16 @@ mod tests {
         };
         let plain = query(Intent::SignIn);
         let google = query(Intent::Google);
+        let github = query(Intent::GitHub);
         let create = query(Intent::Create);
+        assert_eq!(github.get("kc_idp_hint").map(String::as_str), Some("github"));
+        assert!(!github.contains_key("prompt"));
         assert_eq!(google.get("kc_idp_hint").map(String::as_str), Some("google"));
         assert!(!google.contains_key("prompt"));
         assert_eq!(create.get("prompt").map(String::as_str), Some("create"));
         assert!(!create.contains_key("kc_idp_hint"));
         // The rest of the request is the same flow: client, scope, redirect, PKCE.
-        for q in [&google, &create] {
+        for q in [&google, &github, &create] {
             for k in ["response_type", "client_id", "redirect_uri", "scope", "code_challenge_method"] {
                 assert_eq!(q[k], plain[k], "{k}");
             }
@@ -186,8 +196,9 @@ mod tests {
     fn the_page_names_an_intent_by_a_fixed_word() {
         assert_eq!(Intent::from_action("signin"), Some(Intent::SignIn));
         assert_eq!(Intent::from_action("google"), Some(Intent::Google));
+        assert_eq!(Intent::from_action("github"), Some(Intent::GitHub));
         assert_eq!(Intent::from_action("create"), Some(Intent::Create));
-        for other in ["", "Create", "register", "signout", "create&prompt=none"] {
+        for other in ["", "Create", "GitHub", "register", "signout", "create&prompt=none"] {
             assert_eq!(Intent::from_action(other), None, "{other}");
         }
     }

@@ -17,10 +17,11 @@ check(same(accept({ state: "signed-in", context: 7 }), { state: "signed-in", int
 check(same(accept({ state: "signed-out", context: "Personal", error: "Your sign-in has expired." }), { state: "signed-out", intent: null, context: null, error: "Your sign-in has expired." }), "signed out shows no context, keeps the error");
 check(same(accept({ state: "signing-in", context: null, error: "stale" }), { state: "signing-in", intent: "signin", context: null, error: null }), "no error while signing in");
 
-// Where a sign-in started: one of three words, only while signing in; anything else is a plain sign-in.
+// Where a sign-in started: one of four words, only while signing in; anything else is a plain sign-in.
 check(accept({ state: "signing-in", intent: "create" }).intent === "create", "creating an account");
 check(accept({ state: "signing-in", intent: "google" }).intent === "google", "with Google");
-for (const intent of [undefined, null, "register", "CREATE", 1, "create\u0000"])
+check(accept({ state: "signing-in", intent: "github" }).intent === "github", "with GitHub");
+for (const intent of [undefined, null, "register", "CREATE", "GitHub", 1, "create\u0000"])
   check(accept({ state: "signing-in", intent }).intent === "signin", `${JSON.stringify(intent)} reads as a plain sign-in`);
 check(accept({ state: "signed-in", intent: "create" }).intent === null, "no intent once signed in");
 check(accept({ state: "signed-out", intent: "create" }).intent === null, "no intent once signed out");
