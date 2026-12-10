@@ -294,6 +294,49 @@ jobs:
           [ "$rpm_version" = "0.0.0~beta.1" ] || { echo "::error::the rpm's version is $rpm_version, not 0.0.0~beta.1"; exit 1; }
           deb_version=$(dpkg-deb --field "$deb" Version)
           [ "$deb_version" = "0.0.0-beta.1" ] || { echo "::error::the .deb's version is $deb_version, not 0.0.0-beta.1: update docs/RELEASING.md"; exit 1; }
+      # Preview builds: the app this job just built, kept as an artifact so a change can be tried before it is
+      # approved. A debug build is the right kind: it keeps its own settings and keychain entry
+      # (io.actuaria.studio.dev), never updates itself and registers no actuaria: links, so it leaves an installed
+      # app's sign-in alone. It is not signed and never reaches an update feed; only the release signs (release.yml).
+      - name: Collect the preview build
+        id: preview
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          out="$RUNNER_TEMP/preview"; mkdir -p "$out"
+          tag="preview-${PR:+pr$PR-}${SHA:0:7}"
+          bundle=desktop/src-tauri/target/debug/bundle
+          case "$RUNNER_OS" in
+            macOS) cp "$RUNNER_TEMP/Actuaria.dmg" "$out/Actuaria-Studio-Essentials-$tag-$(uname -m).dmg" ;;
+            Linux)
+              cp "$bundle"/deb/*.deb "$out/Actuaria-Studio-Essentials-$tag-amd64.deb"
+              cp "$bundle"/rpm/*.rpm "$out/Actuaria-Studio-Essentials-$tag-x86_64.rpm" ;;
+            Windows) cp "$bundle"/nsis/*-setup.exe "$out/Actuaria-Studio-Essentials-$tag-x64-setup.exe" ;;
+          esac
+          echo "name=Actuaria-Studio-Essentials-$tag-$RUNNER_OS" >> "$GITHUB_OUTPUT"
+          ls -l "$out"
+      - name: Upload the preview build
+        id: preview-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.preview.outputs.name }}
+          path: ${{ runner.temp }}/preview
+          if-no-files-found: error
+          retention-days: 7
+      - name: Say where the preview build is
+        env:
+          NAME: ${{ steps.preview.outputs.name }}
+          URL: ${{ steps.preview-upload.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Preview build ($RUNNER_OS): [$NAME]($URL)"
+            echo "Unsigned debug build of this commit, kept 7 days. It has its own settings and sign-in, and never updates."
+            case "$RUNNER_OS" in
+              macOS) echo "Run the app from the opened .dmg rather than copying it over an installed app. macOS blocks it at first: run \`xattr -d com.apple.quarantine <file>.dmg\` before opening, or allow it in System Settings → Privacy & Security." ;;
+              *) echo "Installing it replaces an installed Actuaria Studio Essentials; reinstall a release to go back." ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     # The integrity guarantees (stopping the agent at timeout, the hidden-test scrub, the egress allowlist)
