@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 
-use crate::{Error, Server, dpop, token};
+use crate::{Error, Intent, Server, Session, dpop, token};
 
 /// The audience the realm's mapper puts in the client's access tokens (the registry's token endpoint).
 const TOKEN_SERVICE: &str = "https://registry.actuaria.io/token";
@@ -58,24 +58,40 @@ fn fake_whoami() -> String {
     url
 }
 
-#[test]
-#[ignore = "needs Keycloak: sh tests/keycloak/run.sh"]
-fn signs_in_refreshes_and_signs_out_against_keycloak() {
+fn server() -> Server {
     let issuer = std::env::var("ACCOUNT_E2E_ISSUER").expect("ACCOUNT_E2E_ISSUER");
-    let browser = std::env::var("ACCOUNT_E2E_BROWSER").expect("ACCOUNT_E2E_BROWSER");
-    let server = Server { issuer, whoami: fake_whoami() };
+    Server { issuer, whoami: fake_whoami() }
+}
 
+/// One sign-in through the scripted browser. With `register`, the browser fills Keycloak's registration form with
+/// that address, and fails unless the form is the first page it sees.
+fn sign_in(server: &Server, intent: Intent, register: Option<&str>) -> Session {
+    let browser = std::env::var("ACCOUNT_E2E_BROWSER").expect("ACCOUNT_E2E_BROWSER");
     // The authorization request asks for exactly what the client allows; Keycloak refuses any other scope.
-    let s = crate::sign_in(
-        &server,
+    crate::sign_in(
+        server,
+        intent,
         |url| {
             assert!(url.contains("scope=openid+offline_access&"), "{url}");
-            std::process::Command::new("python3").arg(&browser).arg(url).spawn().map(drop).map_err(|e| e.to_string())
+            assert_eq!(url.contains("&prompt=create"), intent == Intent::Create, "{url}");
+            let mut b = std::process::Command::new("python3");
+            b.arg(&browser).arg(url);
+            if let Some(address) = register {
+                b.env("E2E_REGISTER", address);
+            }
+            b.spawn().map(drop).map_err(|e| e.to_string())
         },
         || false,
         Duration::from_secs(60),
     )
-    .expect("sign-in");
+    .expect("sign-in")
+}
+
+#[test]
+#[ignore = "needs Keycloak: sh tests/keycloak/run.sh"]
+fn signs_in_refreshes_and_signs_out_against_keycloak() {
+    let server = server();
+    let s = sign_in(&server, Intent::SignIn, None);
     assert!(!s.sub.is_empty());
     assert_eq!(s.context.as_deref(), Some("Personal"), "whoami took the access token");
     assert!(!format!("{s:?}").contains(&s.refresh_token), "Debug hides the token");
@@ -117,4 +133,30 @@ fn signs_in_refreshes_and_signs_out_against_keycloak() {
     // Sign out revokes the token at Keycloak.
     crate::sign_out(&server, &next).expect("sign-out");
     assert_eq!(crate::resume(&server, &next).unwrap_err(), Error::InvalidGrant);
+}
+
+#[test]
+#[ignore = "needs Keycloak: sh tests/keycloak/run.sh"]
+fn creates_an_account_and_signs_in_with_it_against_keycloak() {
+    // `prompt=create` opens the registration form; the new account comes back by the same flow as a sign-in, with
+    // the same kind of session.
+    let server = server();
+    let address = format!("new-{}@example.com", crate::oidc::random(6).unwrap().to_lowercase().replace(['-', '_'], "x"));
+    let s = sign_in(&server, Intent::Create, Some(&address));
+    assert!(!s.sub.is_empty());
+    assert_eq!(s.context.as_deref(), Some("Personal"), "whoami took the new account's access token");
+    let key = dpop::Key::from_pem(&s.dpop_key).unwrap();
+    let rt = claims(&s.refresh_token);
+    assert_eq!(rt["typ"], "Offline", "{rt}");
+    assert_eq!(rt["cnf"]["jkt"], key.thumbprint(), "{rt}");
+
+    let next = crate::resume(&server, &s).expect("resume");
+    assert_eq!(next.sub, s.sub);
+    crate::sign_out(&server, &next).expect("sign-out");
+    assert_eq!(crate::resume(&server, &next).unwrap_err(), Error::InvalidGrant);
+
+    // The account now exists: a plain sign-in with it is a different person from the realm's own test user.
+    let pat = sign_in(&server, Intent::SignIn, None);
+    assert_ne!(pat.sub, s.sub);
+    crate::sign_out(&server, &pat).expect("sign-out");
 }

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 pub use claims::Identity;
-pub use oidc::Server;
+pub use oidc::{Intent, Server};
 
 /// The realm's issuer. Tokens and endpoints come from this one host only (see `token::post`).
 pub const ISSUER: &str = "https://auth.actuaria.io/realms/market";
@@ -102,18 +102,20 @@ impl std::error::Error for Error {}
 /// How long a sign-in waits for the browser (sign-in-products.md 7.2, step 4).
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-/// Sign in: listen on the loopback interface, hand `open_browser` the authorization URL, wait for the code (until
+/// Sign in, or create the account and sign in with it (`intent`: the page Keycloak opens on; the rest is the same):
+/// listen on the loopback interface, hand `open_browser` the authorization URL, wait for the code (until
 /// `cancelled()` or the timeout), exchange it with a new DPoP key, check the ID token, and ask whoami for the
-/// context. Blocks; run it on its own thread.
+/// context, which also makes a new account's personal organisation. Blocks; run it on its own thread.
 pub fn sign_in(
     server: &Server,
+    intent: Intent,
     open_browser: impl FnOnce(&str) -> Result<(), String>,
     cancelled: impl Fn() -> bool,
     timeout: Duration,
 ) -> Result<Session, Error> {
     let key = dpop::Key::generate().map_err(Error::Invalid)?;
     let listener = loopback::Loopback::bind().map_err(|e| Error::Network(format!("no loopback port: {e}")))?;
-    let request = oidc::Request::new(listener.redirect_uri()).map_err(Error::Invalid)?;
+    let request = oidc::Request::new(listener.redirect_uri(), intent).map_err(Error::Invalid)?;
     open_browser(request.authorize_url(server).as_str()).map_err(|e| Error::Network(format!("couldn't open the browser: {e}")))?;
     let code = listener.wait(&request.state, &server.issuer, Instant::now() + timeout, &cancelled)?;
     if cancelled() {

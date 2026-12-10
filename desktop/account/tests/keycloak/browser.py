@@ -1,7 +1,9 @@
 """A scripted browser for the Keycloak end-to-end test: it opens the authorization address, signs in with a
-password, grants consent, and follows the redirect to the app's loopback listener. Standard library only.
+password (or, with E2E_REGISTER, fills the registration form), grants consent, and follows the redirect to the app's
+loopback listener. Standard library only.
 
-Usage: browser.py <authorization-url>   (user and password from E2E_USER / E2E_PASSWORD)
+Usage: browser.py <authorization-url>   (user and password from E2E_USER / E2E_PASSWORD; E2E_REGISTER=<address>
+creates that account, and fails unless the first page is the registration form)
 """
 
 import html.parser
@@ -59,7 +61,9 @@ def fetch(url, data=None):
 
 def main(url):
     user, password = os.environ.get("E2E_USER", "pat"), os.environ.get("E2E_PASSWORD", "pat-password-e2e")
+    register = os.environ.get("E2E_REGISTER")
     status, location, body = fetch(url)
+    first = True
     for _ in range(20):
         if status in (301, 302, 303) and location:
             url = urllib.parse.urljoin(url, location)
@@ -75,7 +79,18 @@ def main(url):
             print(f"no form: HTTP {status}\n{body[:2000]}")
             return 1
         fields = form.fields
-        if "username" in fields or "password" in fields:
+        registering = "password-confirm" in fields
+        if register and first and not registering:
+            print(f"expected the registration form first: HTTP {status}\n{body[:2000]}")
+            return 1
+        first = False
+        if registering:
+            if not register:
+                print("the registration form, on a sign-in")
+                return 1
+            fields.update(email=register, password=password, **{"password-confirm": password})
+            fields.update({k: v for k, v in (("username", register), ("firstName", "New"), ("lastName", "Person")) if k in fields})
+        elif "username" in fields or "password" in fields:
             fields.update(username=user, password=password)
         url = urllib.parse.urljoin(url, form.action.replace("&amp;", "&"))
         status, location, body = fetch(url, fields)
