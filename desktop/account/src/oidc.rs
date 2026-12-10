@@ -78,15 +78,23 @@ pub enum Intent {
 }
 
 impl Intent {
-    /// The page's word for it: `signin`, `google`, `github` or `create` (`/__actuaria/account?do=..`).
-    pub fn from_action(what: &str) -> Option<Intent> {
-        match what {
-            "signin" => Some(Intent::SignIn),
-            "google" => Some(Intent::Google),
-            "github" => Some(Intent::GitHub),
-            "create" => Some(Intent::Create),
-            _ => None,
+    /// Every intent, in the order the page lists them (`ACCOUNT_INTENTS` in viewer/src/desktop/account-view.ts; a
+    /// test below keeps the two the same).
+    pub const ALL: [Intent; 4] = [Intent::SignIn, Intent::Google, Intent::GitHub, Intent::Create];
+
+    /// The page's word for it (`/__actuaria/account?do=..`, and `intent` in what the app sends the page).
+    pub fn word(self) -> &'static str {
+        match self {
+            Intent::SignIn => "signin",
+            Intent::Google => "google",
+            Intent::GitHub => "github",
+            Intent::Create => "create",
         }
+    }
+
+    /// The intent the page named, by its exact word.
+    pub fn from_action(what: &str) -> Option<Intent> {
+        Intent::ALL.into_iter().find(|i| i.word() == what)
     }
 }
 
@@ -198,8 +206,25 @@ mod tests {
         assert_eq!(Intent::from_action("google"), Some(Intent::Google));
         assert_eq!(Intent::from_action("github"), Some(Intent::GitHub));
         assert_eq!(Intent::from_action("create"), Some(Intent::Create));
+        for i in Intent::ALL {
+            assert_eq!(Intent::from_action(i.word()), Some(i));
+        }
         for other in ["", "Create", "GitHub", "register", "signout", "create&prompt=none"] {
             assert_eq!(Intent::from_action(other), None, "{other}");
         }
+    }
+
+    /// The page keeps its own list of the words (it checks what the app sends, and offers a button per word). A word
+    /// added on one side only would go unnoticed: the page would read it as a plain sign-in, or the app would ignore
+    /// the page's request. So the two lists must be the same, in the same order.
+    #[test]
+    fn the_page_lists_the_same_intents() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../viewer/src/desktop/account-view.ts");
+        let ts = std::fs::read_to_string(path).expect("viewer/src/desktop/account-view.ts");
+        let start = "export const ACCOUNT_INTENTS = [";
+        let list = ts.split_once(start).and_then(|(_, rest)| rest.split_once(']')).map(|(l, _)| l).expect("ACCOUNT_INTENTS");
+        let page: Vec<&str> = list.split(',').map(|w| w.trim().trim_matches('"')).filter(|w| !w.is_empty()).collect();
+        let app: Vec<&str> = Intent::ALL.iter().map(|i| i.word()).collect();
+        assert_eq!(page, app, "ACCOUNT_INTENTS in account-view.ts and Intent::ALL differ");
     }
 }

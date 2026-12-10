@@ -8,10 +8,9 @@ import { useEffect, useRef, useState } from "react";
 import * as Icon from "../ui/icons";
 import { useToast } from "../ui/overlay";
 import { desktopInfo, native } from "./bridge";
-import { accept, SIGNED_OUT, type AccountIntent, type AccountView } from "./account-view";
+import { accept, isIntent, SIGNED_OUT, type AccountIntent, type AccountView } from "./account-view";
 
 type Choice = AccountIntent | "cancel" | "signout" | "manage" | "dismiss";
-const isIntent = (c: Choice): c is AccountIntent => c === "signin" || c === "google" || c === "github" || c === "create";
 
 /** Google's mark, as the account site shows it on "Continue with Google". */
 function GoogleMark() {
