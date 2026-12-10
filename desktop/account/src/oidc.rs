@@ -1,4 +1,8 @@
 //! One sign-in attempt: its PKCE pair, `state` and `nonce`, and the authorization URL the browser opens.
+//!
+//! Signing in and creating an account are one flow: the same request, client, redirect and token exchange. Only the
+//! first page Keycloak shows differs ([`Intent`]), as on the account site and the Marketplace (actuaria-registry
+//! `account/oidc.py`, `INTENTS`).
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -55,16 +59,44 @@ pub fn challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
+/// Where the person starts on Keycloak's side. Whichever it is, they can still reach the others from there, and the
+/// app gets back the same code for the same kind of session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Intent {
+    /// Keycloak's sign-in page: a password, a passkey, Google, and its link to the registration form.
+    #[default]
+    SignIn,
+    /// Straight to Google (`kc_idp_hint=google`). A first sign-in with Google makes the account, while the realm's
+    /// registration gate is open (eval-infra `tofu/keycloak/flows.tf`).
+    Google,
+    /// Keycloak's registration form (`prompt=create`, Keycloak 26). Google, if chosen there, gets the realm's own
+    /// `select_account` prompt, never `create` (eval-infra `tofu/keycloak/idp.tf`).
+    Create,
+}
+
+impl Intent {
+    /// The page's word for it: `signin`, `google` or `create` (`/__actuaria/account?do=..`).
+    pub fn from_action(what: &str) -> Option<Intent> {
+        match what {
+            "signin" => Some(Intent::SignIn),
+            "google" => Some(Intent::Google),
+            "create" => Some(Intent::Create),
+            _ => None,
+        }
+    }
+}
+
 pub struct Request {
     pub state: String,
     pub nonce: String,
     pub pkce: Pkce,
     pub redirect_uri: String,
+    pub intent: Intent,
 }
 
 impl Request {
-    pub fn new(redirect_uri: String) -> Result<Request, String> {
-        Ok(Request { state: random(16)?, nonce: random(16)?, pkce: Pkce::new()?, redirect_uri })
+    pub fn new(redirect_uri: String, intent: Intent) -> Result<Request, String> {
+        Ok(Request { state: random(16)?, nonce: random(16)?, pkce: Pkce::new()?, redirect_uri, intent })
     }
 
     pub fn authorize_url(&self, server: &Server) -> Url {
@@ -78,6 +110,15 @@ impl Request {
             .append_pair("nonce", &self.nonce)
             .append_pair("code_challenge", &self.pkce.challenge)
             .append_pair("code_challenge_method", "S256");
+        match self.intent {
+            Intent::SignIn => {}
+            Intent::Google => {
+                u.query_pairs_mut().append_pair("kc_idp_hint", "google");
+            }
+            Intent::Create => {
+                u.query_pairs_mut().append_pair("prompt", "create");
+            }
+        }
         u
     }
 }
@@ -94,8 +135,8 @@ mod tests {
 
     #[test]
     fn a_request_is_fresh_and_well_formed() {
-        let a = Request::new("http://127.0.0.1:5000/callback".into()).unwrap();
-        let b = Request::new("http://127.0.0.1:5000/callback".into()).unwrap();
+        let a = Request::new("http://127.0.0.1:5000/callback".into(), Intent::SignIn).unwrap();
+        let b = Request::new("http://127.0.0.1:5000/callback".into(), Intent::SignIn).unwrap();
         assert_ne!(a.state, b.state);
         assert_ne!(a.nonce, b.nonce);
         assert_ne!(a.pkce.verifier, b.pkce.verifier);
@@ -116,5 +157,38 @@ mod tests {
         assert_eq!(q["code_challenge"], a.pkce.challenge);
         assert_eq!(q["code_challenge_method"], "S256");
         assert!(!q.contains_key("code_verifier"));
+        assert!(!q.contains_key("prompt") && !q.contains_key("kc_idp_hint"), "a plain sign-in starts on Keycloak's page");
+    }
+
+    #[test]
+    fn the_intent_picks_the_first_page_and_nothing_else() {
+        let query = |intent| {
+            let r = Request::new("http://127.0.0.1:5000/callback".into(), intent).unwrap();
+            r.authorize_url(&Server::actuaria()).query_pairs().into_owned().collect::<std::collections::HashMap<_, _>>()
+        };
+        let plain = query(Intent::SignIn);
+        let google = query(Intent::Google);
+        let create = query(Intent::Create);
+        assert_eq!(google.get("kc_idp_hint").map(String::as_str), Some("google"));
+        assert!(!google.contains_key("prompt"));
+        assert_eq!(create.get("prompt").map(String::as_str), Some("create"));
+        assert!(!create.contains_key("kc_idp_hint"));
+        // The rest of the request is the same flow: client, scope, redirect, PKCE.
+        for q in [&google, &create] {
+            for k in ["response_type", "client_id", "redirect_uri", "scope", "code_challenge_method"] {
+                assert_eq!(q[k], plain[k], "{k}");
+            }
+            assert_eq!(q.len(), plain.len() + 1);
+        }
+    }
+
+    #[test]
+    fn the_page_names_an_intent_by_a_fixed_word() {
+        assert_eq!(Intent::from_action("signin"), Some(Intent::SignIn));
+        assert_eq!(Intent::from_action("google"), Some(Intent::Google));
+        assert_eq!(Intent::from_action("create"), Some(Intent::Create));
+        for other in ["", "Create", "register", "signout", "create&prompt=none"] {
+            assert_eq!(Intent::from_action(other), None, "{other}");
+        }
     }
 }

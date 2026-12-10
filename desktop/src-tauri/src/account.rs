@@ -2,17 +2,21 @@
 //! protocol is in the `actuaria-account` crate (desktop/account); this keeps the state, the OS keychain entry and the
 //! page's view of it.
 //!
-//! The page asks with `/__actuaria/account?do=signin|cancel|signout|manage|dismiss` and gets
-//! `window.__ACTUARIA_ACCOUNT__` (`state`: signed-out | signing-in | signed-in, `context`, `error`) with an
-//! `actuaria:account` event. Tokens never reach the page: it sees the context whoami named ("Personal", or a
-//! company's name; null until whoami answers) and nothing else.
+//! The page asks with `/__actuaria/account?do=signin|google|create|cancel|signout|manage|dismiss` and gets
+//! `window.__ACTUARIA_ACCOUNT__` (`state`: signed-out | signing-in | signed-in, `intent` while signing in, `context`,
+//! `error`) with an `actuaria:account` event. Tokens never reach the page: it sees the context whoami named
+//! ("Personal", or a company's name; null until whoami answers) and nothing else.
+//!
+//! Signing in and creating an account are one flow (`acct::Intent`): `signin` opens Keycloak's sign-in page,
+//! `google` goes straight to Google, `create` opens the registration form. The page names one of these words and
+//! nothing more: no address or other text of the page's reaches the authorization request.
 //!
 //! Sign-in happens in the default browser, which comes back to a one-shot listener on 127.0.0.1. The refresh token
 //! (an offline token, DPoP-bound to a key made at sign-in and kept with it) is kept in the OS keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service
 //! on Linux); without a keychain the sign-in lasts until the app quits. At launch the kept session is checked with
 //! the server: a revoked or expired one is forgotten, and offline the app stays signed in.
 
-use actuaria_account::{self as acct, Error, Server, Session};
+use actuaria_account::{self as acct, Error, Intent, Server, Session};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,6 +32,9 @@ const KEYCHAIN_USER: &str = "actuaria-account";
 struct View {
     /// signed-out | signing-in | signed-in
     state: &'static str,
+    /// While signing in: where it started (signin | google | create), so the page can say what to finish.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intent: Option<&'static str>,
     context: Option<String>,
     error: Option<String>,
 }
@@ -35,8 +42,8 @@ struct View {
 impl View {
     fn of(session: Option<&Session>, error: Option<String>) -> View {
         match session {
-            Some(s) => View { state: "signed-in", context: s.context.clone(), error },
-            None => View { state: "signed-out", context: None, error },
+            Some(s) => View { state: "signed-in", intent: None, context: s.context.clone(), error },
+            None => View { state: "signed-out", intent: None, context: None, error },
         }
     }
 }
@@ -44,16 +51,17 @@ impl View {
 #[derive(Default)]
 struct Inner {
     session: Option<Session>,
-    /// The sign-in under way, if any: its cancel flag. A newer attempt or a cancel replaces it, and the replaced
-    /// attempt's outcome is dropped.
-    attempt: Option<Arc<AtomicBool>>,
+    /// The sign-in under way, if any: its cancel flag and where it started. A newer attempt or a cancel replaces it,
+    /// and the replaced attempt's outcome is dropped.
+    attempt: Option<(Arc<AtomicBool>, Intent)>,
     error: Option<String>,
 }
 
 impl Inner {
     fn view(&self) -> View {
-        if self.attempt.is_some() {
-            return View { state: "signing-in", context: self.session.as_ref().and_then(|s| s.context.clone()), error: None };
+        if let Some((_, intent)) = self.attempt {
+            let context = self.session.as_ref().and_then(|s| s.context.clone());
+            return View { state: "signing-in", intent: Some(word(intent)), context, error: None };
         }
         View::of(self.session.as_ref(), self.error.clone())
     }
@@ -61,6 +69,16 @@ impl Inner {
 
 #[derive(Default)]
 pub struct Accounts(Mutex<Inner>);
+
+const CREATE_TIMED_OUT: &str = "We stopped waiting for the browser. If you created your account, sign in with it now.";
+
+fn word(intent: Intent) -> &'static str {
+    match intent {
+        Intent::SignIn => "signin",
+        Intent::Google => "google",
+        Intent::Create => "create",
+    }
+}
 
 fn keychain() -> Option<keyring::Entry> {
     keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_USER).ok()
@@ -131,12 +149,16 @@ pub fn setup(app: &AppHandle) {
 
 /// `/__actuaria/account?do=..` from the page. Runs on page_action's thread.
 pub fn action(app: &AppHandle, what: &str) {
+    if let Some(intent) = Intent::from_action(what) {
+        sign_in(app, intent);
+        push(app);
+        return;
+    }
     match what {
-        "signin" => sign_in(app),
         "cancel" => {
             let st = app.state::<Accounts>();
             let mut i = st.0.lock().unwrap();
-            if let Some(flag) = i.attempt.take() {
+            if let Some((flag, _)) = i.attempt.take() {
                 flag.store(true, Ordering::SeqCst);
             }
         }
@@ -150,12 +172,13 @@ pub fn action(app: &AppHandle, what: &str) {
     push(app);
 }
 
-fn sign_in(app: &AppHandle) {
+/// Sign in, or create the account and sign in with it: the same flow either way, from the page `intent` names.
+fn sign_in(app: &AppHandle, intent: Intent) {
     let flag = Arc::new(AtomicBool::new(false));
     {
         let st = app.state::<Accounts>();
         let mut i = st.0.lock().unwrap();
-        if let Some(old) = i.attempt.replace(flag.clone()) {
+        if let Some((old, _)) = i.attempt.replace((flag.clone(), intent)) {
             old.store(true, Ordering::SeqCst);
         }
         i.error = None;
@@ -165,6 +188,7 @@ fn sign_in(app: &AppHandle) {
         let opener = app.clone();
         let result = acct::sign_in(
             &Server::actuaria(),
+            intent,
             |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
             || flag.load(Ordering::SeqCst),
             acct::SIGN_IN_TIMEOUT,
@@ -174,19 +198,25 @@ fn sign_in(app: &AppHandle) {
             let mut i = st.0.lock().unwrap();
             // A newer attempt or a cancel took over: this one's outcome is dropped. A session it got anyway isn't
             // revoked, for the reason below.
-            if !i.attempt.as_ref().is_some_and(|a| Arc::ptr_eq(a, &flag)) {
+            if !i.attempt.as_ref().is_some_and(|(a, _)| Arc::ptr_eq(a, &flag)) {
                 return;
             }
             i.attempt = None;
             match result {
                 Ok(s) => {
                     store(&app, &s);
-                    crate::app_log(&app, "account: signed in");
+                    crate::app_log(&app, &format!("account: signed in ({})", word(intent)));
                     // A session this one replaces is only dropped, not revoked: Keycloak may hold both under
                     // the same browser session, and revoking one would end the other.
                     i.session = Some(s);
                 }
                 Err(Error::Cancelled) => {}
+                // A new account waits on its address being confirmed, which may outlast the wait here; the account
+                // is made all the same, and a sign-in with it finishes the job.
+                Err(Error::TimedOut) if intent == Intent::Create => {
+                    crate::app_log(&app, "account: creating an account timed out");
+                    i.error = Some(CREATE_TIMED_OUT.into());
+                }
                 Err(e) => {
                     crate::app_log(&app, &format!("account: sign-in failed: {e}"));
                     i.error = Some(e.to_string());
@@ -206,7 +236,7 @@ fn sign_out(app: &AppHandle) {
     let session = {
         let st = app.state::<Accounts>();
         let mut i = st.0.lock().unwrap();
-        if let Some(flag) = i.attempt.take() {
+        if let Some((flag, _)) = i.attempt.take() {
             flag.store(true, Ordering::SeqCst);
         }
         i.error = None;
@@ -243,9 +273,12 @@ mod tests {
         assert!(!v.to_string().contains("ada"), "no subject in the view");
         i.session.as_mut().unwrap().context = None;
         assert_eq!(serde_json::to_value(i.view()).unwrap()["context"], serde_json::Value::Null, "signed in before whoami answers");
-        i.attempt = Some(Arc::new(AtomicBool::new(false)));
+        i.attempt = Some((Arc::new(AtomicBool::new(false)), Intent::Create));
         i.error = Some("old".into());
         assert_eq!(i.view().state, "signing-in");
+        assert_eq!(i.view().intent, Some("create"), "the page can say it is an account being made");
         assert_eq!(i.view().error, None);
+        i.attempt = None;
+        assert!(serde_json::to_value(i.view()).unwrap().get("intent").is_none(), "no intent once it is over");
     }
 }

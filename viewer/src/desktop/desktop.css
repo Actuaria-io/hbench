@@ -1157,6 +1157,49 @@ button.dk-status__item:focus-visible {
   gap: 8px;
   margin-top: 12px;
 }
+/* Signed out: the account site's choices, stacked (Google, an address), and "Create account" under them. */
+.dk-account__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.dk-account__choices .btn {
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+}
+.dk-account__google {
+  flex: none;
+}
+.dk-account__create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  margin: 10px 0 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+}
+.dk-account__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dk-account__link:hover {
+  text-decoration: underline;
+}
+.dk-account__link:focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 .dk-account__who {
   display: flex;
   align-items: center;
