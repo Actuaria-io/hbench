@@ -161,8 +161,8 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
 
 The app signs in to the Actuaria account (Keycloak realm `market` on `auth.actuaria.io`) as the public client
 `studio-essentials`. The client is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`, and managed
-there only. Gate B step B1a(4) enabled it (Actuaria-io/eval-infra#328). whoami's public route
-(`api.actuaria.io`, Gate B B9) is not open yet, so a signed-in app shows "Signed in" without a context until it is.
+there only. Gate B step B1a(4) enabled it (Actuaria-io/eval-infra#328), and step B9 opened whoami's public route
+at `api.actuaria.io` (Actuaria-io/eval-infra#339).
 What the app relies on:
 
 | Setting | Value | In the app |
@@ -174,7 +174,7 @@ What the app relies on:
 | DPoP | The realm's client policy refuses a code redemption, refresh or revocation without a proof, and binds the refresh token to the proof's key. The app makes a P-256 key at each sign-in and keeps it with the refresh token | `dpop.rs`, `token.rs` |
 | Refresh tokens | Offline, rotated on every use (reuse 0), 7 days idle, 30 days at most | `resume` in `lib.rs` |
 | Consent | Required: the person grants the scopes on Keycloak's page once | |
-| Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). Until whoami's public route is open, the app shows only "Signed in" | `whoami.rs` |
+| Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). If whoami doesn't answer, the app shows only "Signed in" | `whoami.rs` |
 
 Test the sign-in against Keycloak 26.8.2 with a realm that holds the client as eval-infra defines it, enabled
 (`desktop/account/tests/keycloak/realm-market.json`), a scripted browser and a stand-in whoami: one test signs in,
