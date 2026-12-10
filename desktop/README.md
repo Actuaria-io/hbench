@@ -18,7 +18,8 @@ with [Tauri 2](https://tauri.app).
   preview the layout in a browser.
 - There is no IPC. Native menus call `window.__actuaria.command(..)`. The page asks for native actions (open
   folder, reveal, theme, external links) by navigating to `/__actuaria/<action>`, which the app intercepts and
-  never loads. Links to other sites open in the default browser.
+  never loads. Links to other sites open in the default browser. A test in `src-tauri/src/main.rs`
+  (`the_page_gets_no_ipc`) fails if a capability grants anything or the app defines a command.
 - Apps started from Finder don't get your shell profile. The app reads the login shell's environment once at
   startup, the way VS Code does, so hbench finds `docker` and the model API keys you export in `~/.zshrc`.
 - On Unix, hbench runs under a small `sh` watchdog tied to a pipe the app holds. If the app quits, crashes or is
