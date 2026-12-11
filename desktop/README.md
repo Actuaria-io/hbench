@@ -18,7 +18,8 @@ with [Tauri 2](https://tauri.app).
   preview the layout in a browser.
 - There is no IPC. Native menus call `window.__actuaria.command(..)`. The page asks for native actions (open
   folder, reveal, theme, external links) by navigating to `/__actuaria/<action>`, which the app intercepts and
-  never loads. Links to other sites open in the default browser.
+  never loads. Links to other sites open in the default browser. A test in `src-tauri/src/main.rs`
+  (`the_page_gets_no_ipc`) fails if a capability grants anything or the app defines a command.
 - Apps started from Finder don't get your shell profile. The app reads the login shell's environment once at
   startup, the way VS Code does, so hbench finds `docker` and the model API keys you export in `~/.zshrc`.
 - On Unix, hbench runs under a small `sh` watchdog tied to a pipe the app holds. If the app quits, crashes or is
@@ -81,6 +82,14 @@ npm run build   # release hbench + the .app and .dmg in src-tauri/target/release
 Debug builds (`npm run dev`) keep their own settings and log (`settings.dev.json`, `hbench-view.dev.log`) and
 run beside an installed copy of the app without handing over to it. Quit the packaged app before `npm run build`
 replaces it.
+
+**Preview builds.** CI's Desktop App jobs keep the debug app they build as an artifact for 7 days, for every pull
+request and push (`Actuaria-Studio-Essentials-…-preview`), so a change can be tried before it is approved. The
+Preview Build Report job lists them in the run's summary with the commits, changed files and description and, when
+the account panel changed, its screenshots (kept on the `ci-previews` branch so they show); on the repository's own
+pull requests the report is also one comment that each push updates. To build a branch without a pull request:
+`gh workflow run ci.yml --ref <branch>`. They are unsigned and never update; signing and the update feeds stay with
+the release.
 
 `npm run sidecar` builds hbench and copies it to `src-tauri/binaries/hbench-<target triple>`, where Tauri picks
 it up. hbench embeds the viewer from `viewer/dist`. After changing `viewer/src`, run `npm run build` in `viewer/`
