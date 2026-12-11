@@ -129,6 +129,8 @@ jobs:
         run: cargo fmt --check
       - name: Test the beta channel's feed script
         run: scripts/beta-feed-test.sh
+      - name: Test the preview build report script
+        run: python3 -I -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
         env:
@@ -316,6 +318,167 @@ jobs:
           [ "$rpm_version" = "0.0.0~beta.1" ] || { echo "::error::the rpm's version is $rpm_version, not 0.0.0~beta.1"; exit 1; }
           deb_version=$(dpkg-deb --field "$deb" Version)
           [ "$deb_version" = "0.0.0-beta.1" ] || { echo "::error::the .deb's version is $deb_version, not 0.0.0-beta.1: update docs/RELEASING.md"; exit 1; }
+      # Preview builds: the app this job just built, kept as an artifact so a change can be tried before it is
+      # approved. A debug build is the right kind: it keeps its own settings and keychain entry
+      # (io.actuaria.studio.dev), never updates itself and registers no actuaria: links, so it leaves an installed
+      # app's sign-in alone. It is not signed and never reaches an update feed; only the release signs (release.yml).
+      # The preview job below links it from the run's summary and the pull request.
+      - name: Collect the preview build
+        id: preview
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          out="$RUNNER_TEMP/preview"; mkdir -p "$out"
+          # Every name ends in -preview, which keeps these apart from a release's files.
+          name="Actuaria-Studio-Essentials-${PR:+pr$PR-}${SHA:0:7}"
+          bundle=desktop/src-tauri/target/debug/bundle
+          case "$RUNNER_OS" in
+            macOS) cp "$RUNNER_TEMP/Actuaria.dmg" "$out/$name-$(uname -m)-preview.dmg" ;;
+            Linux)
+              cp "$bundle"/deb/*.deb "$out/$name-amd64-preview.deb"
+              cp "$bundle"/rpm/*.rpm "$out/$name-x86_64-preview.rpm" ;;
+            Windows) cp "$bundle"/nsis/*-setup.exe "$out/$name-x64-setup-preview.exe" ;;
+          esac
+          echo "name=$name-$RUNNER_OS-preview" >> "$GITHUB_OUTPUT"
+          ls -l "$out"
+      - name: Upload the preview build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.preview.outputs.name }}
+          path: ${{ runner.temp }}/preview
+          if-no-files-found: error
+          retention-days: 7
+
+  preview:
+    # The preview build's report, for trying and reviewing a change: the Desktop App jobs' downloads, the commits and
+    # files changed, the description and, when the account panel changed, its screenshots. It goes in the run's
+    # summary and, on the repository's own pull requests, in one comment that every push updates. It runs when an OS's
+    # build failed too, and says so.
+    name: Preview Build Report
+    needs: [desktop, viewer]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # The screenshots go on the ci-previews branch; the report goes on the pull request.
+      contents: write
+      pull-requests: write
+      # This run's artifacts and jobs.
+      actions: read
+    # One writer of the ci-previews branch at a time. Runs that can't write don't queue behind them.
+    concurrency:
+      group: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && 'ci-previews' || format('ci-previews-{0}', github.run_id) }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # A fork's or Dependabot's pull request gets a read-only token whatever this job asks for. Dispatched runs take
+      # no screenshots, so they have nothing to write.
+      WRITE: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+      FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Fetch the run's artifacts and jobs, and what changed
+        env:
+          RUN_ID: ${{ github.run_id }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Where the later steps find it all.
+          DATA="$RUNNER_TEMP/preview-data"; echo "DATA=$DATA" >> "$GITHUB_ENV"
+          mkdir -p "$DATA"; cd "$DATA"
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" "${@:2}"; }
+          api "actions/runs/$RUN_ID/artifacts?per_page=100" > artifacts.json
+          api "actions/runs/$RUN_ID/jobs?per_page=100" --paginate --jq '.jobs[]' > jobs.jsonl
+          if [ -n "$PR" ]; then
+            # The title and description as they are now: the event has them as they were at the push.
+            api "pulls/$PR" > pr.json
+            api "pulls/$PR/commits?per_page=100" --paginate --jq '.[]' > commits.jsonl
+            api "pulls/$PR/files?per_page=100" --paginate --jq '.[] | del(.patch)' > files.jsonl
+          else
+            # A push's own commits, unless it made the branch; a dispatched run's against the default branch.
+            base="$DEFAULT_BRANCH"
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "${BEFORE//0/}" ]; then base="$BEFORE"; fi
+            api "compare/$base...$SHA" > compare.json
+            jq -c '.commits[]' compare.json > commits.jsonl
+            jq -c '.files[]? | del(.patch)' compare.json > files.jsonl
+          fi
+          if jq -e '.artifacts[] | select(.name == "account-panel" and (.expired | not))' artifacts.json > /dev/null; then
+            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n account-panel -D shots
+            ls -l shots
+          fi
+      # GitHub shows no image from an artifact, so the screenshots go on the ci-previews branch, which holds a
+      # single commit rebuilt on every run (no history piles up): pr-<N>/<sha7>/ for each open pull request's latest
+      # screenshots, push-<sha7>/ for a push's. Every run also drops the folders of pull requests closed since.
+      - name: Publish the screenshots to the ci-previews branch
+        id: publish
+        if: env.WRITE == 'true'
+        continue-on-error: true
+        run: |
+          shopt -s nullglob
+          if [ -n "$PR" ]; then top="pr-$PR"; dir="$top/${SHA:0:7}"; else top="push-${SHA:0:7}"; dir="$top"; fi
+          work="$RUNNER_TEMP/ci-previews"
+          git init -q "$work"; cd "$work"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config http.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          old=""
+          if git ls-remote --exit-code --heads "$remote" ci-previews > /dev/null; then
+            git fetch -q --depth 1 "$remote" ci-previews
+            git checkout -q FETCH_HEAD
+            old=$(git rev-parse FETCH_HEAD)
+          fi
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate --jq '.[].number' | paste -sd, -)
+          for gone in $(python3 -I "$GITHUB_WORKSPACE/.github/scripts/preview_summary.py" prune "$top" "$open" -- *); do
+            rm -rf -- "$gone"
+          done
+          pngs=("$DATA"/shots/*.png)
+          if [ -z "$old" ] && [ ${#pngs[@]} -eq 0 ]; then echo "nothing to publish"; exit 0; fi
+          if [ ${#pngs[@]} -gt 0 ]; then
+            mkdir -p "$dir"; cp "${pngs[@]}" "$dir/"
+            echo "images=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/ci-previews/$dir" >> "$GITHUB_OUTPUT"
+          fi
+          printf '%s\n' "Screenshots for CI's preview build reports (the preview job in .github/workflows/ci.yml)." \
+            "Rebuilt as one commit on every run: pr-<N>/<sha7>/ holds an open pull request's latest screenshots." > README.md
+          git add -A
+          tree=$(git write-tree)
+          if [ -n "$old" ] && [ "$tree" = "$(git rev-parse "$old^{tree}")" ]; then echo "ci-previews is up to date"; exit 0; fi
+          commit=$(git commit-tree "$tree" -m "Preview screenshots, as of run $GITHUB_RUN_ID")
+          git push -q --force-with-lease="refs/heads/ci-previews:$old" "$remote" "$commit:refs/heads/ci-previews"
+          git ls-tree -r --name-only "$commit"
+      - name: Write the report to the run's summary
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          IMAGES: ${{ steps.publish.outputs.images }}
+          OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          # Why the screenshots, if any, aren't shown.
+          if [ "$FORK" = true ]; then PUBLISH=fork
+          elif [ "$WRITE" != true ]; then PUBLISH=read-only
+          elif [ "$OUTCOME" != success ]; then PUBLISH=failed
+          else PUBLISH=""; fi
+          export PUBLISH
+          python3 -I .github/scripts/preview_summary.py report "$DATA" "$IMAGES" > "$RUNNER_TEMP/preview.md"
+          cat "$RUNNER_TEMP/preview.md" >> "$GITHUB_STEP_SUMMARY"
+      # One comment per pull request, found by its marker and updated in place, so pushes don't pile up comments.
+      - name: Post the report on the pull request
+        if: env.WRITE == 'true' && github.event_name == 'pull_request'
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- preview-build -->"))) | .id')
+          id="${ids%%$'\n'*}"
+          if [ -n "$id" ]; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/preview.md"
+          else
+            gh api --silent "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/preview.md"
+          fi
 
   e2e:
     # The integrity guarantees (stopping the agent at timeout, the hidden-test scrub, the egress allowlist)
