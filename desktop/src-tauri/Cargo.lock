@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "actuaria-desktop"
-version = "0.5.8-beta.2"
+version = "0.5.8-beta.3"
 dependencies = [
  "actuaria-account",
  "actuaria-install",
