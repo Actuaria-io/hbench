@@ -63,26 +63,38 @@ pub fn challenge(verifier: &str) -> String {
 /// app gets back the same code for the same kind of session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Intent {
-    /// Keycloak's sign-in page: a password, a passkey, Google, and its link to the registration form.
+    /// Keycloak's sign-in page: a password, a passkey, Google, GitHub, and its link to the registration form.
     #[default]
     SignIn,
     /// Straight to Google (`kc_idp_hint=google`). A first sign-in with Google makes the account, while the realm's
     /// registration gate is open (eval-infra `tofu/keycloak/flows.tf`).
     Google,
+    /// Straight to GitHub (`kc_idp_hint=github`, eval-infra#333), as Google: a first sign-in makes the account while
+    /// the registration gate is open.
+    GitHub,
     /// Keycloak's registration form (`prompt=create`, Keycloak 26). Google, if chosen there, gets the realm's own
     /// `select_account` prompt, never `create` (eval-infra `tofu/keycloak/idp.tf`).
     Create,
 }
 
 impl Intent {
-    /// The page's word for it: `signin`, `google` or `create` (`/__actuaria/account?do=..`).
-    pub fn from_action(what: &str) -> Option<Intent> {
-        match what {
-            "signin" => Some(Intent::SignIn),
-            "google" => Some(Intent::Google),
-            "create" => Some(Intent::Create),
-            _ => None,
+    /// Every intent, in the order the page lists them (`ACCOUNT_INTENTS` in viewer/src/desktop/account-view.ts; a
+    /// test below keeps the two the same).
+    pub const ALL: [Intent; 4] = [Intent::SignIn, Intent::Google, Intent::GitHub, Intent::Create];
+
+    /// The page's word for it (`/__actuaria/account?do=..`, and `intent` in what the app sends the page).
+    pub fn word(self) -> &'static str {
+        match self {
+            Intent::SignIn => "signin",
+            Intent::Google => "google",
+            Intent::GitHub => "github",
+            Intent::Create => "create",
         }
+    }
+
+    /// The intent the page named, by its exact word.
+    pub fn from_action(what: &str) -> Option<Intent> {
+        Intent::ALL.into_iter().find(|i| i.word() == what)
     }
 }
 
@@ -114,6 +126,9 @@ impl Request {
             Intent::SignIn => {}
             Intent::Google => {
                 u.query_pairs_mut().append_pair("kc_idp_hint", "google");
+            }
+            Intent::GitHub => {
+                u.query_pairs_mut().append_pair("kc_idp_hint", "github");
             }
             Intent::Create => {
                 u.query_pairs_mut().append_pair("prompt", "create");
@@ -168,13 +183,16 @@ mod tests {
         };
         let plain = query(Intent::SignIn);
         let google = query(Intent::Google);
+        let github = query(Intent::GitHub);
         let create = query(Intent::Create);
+        assert_eq!(github.get("kc_idp_hint").map(String::as_str), Some("github"));
+        assert!(!github.contains_key("prompt"));
         assert_eq!(google.get("kc_idp_hint").map(String::as_str), Some("google"));
         assert!(!google.contains_key("prompt"));
         assert_eq!(create.get("prompt").map(String::as_str), Some("create"));
         assert!(!create.contains_key("kc_idp_hint"));
         // The rest of the request is the same flow: client, scope, redirect, PKCE.
-        for q in [&google, &create] {
+        for q in [&google, &github, &create] {
             for k in ["response_type", "client_id", "redirect_uri", "scope", "code_challenge_method"] {
                 assert_eq!(q[k], plain[k], "{k}");
             }
@@ -186,9 +204,27 @@ mod tests {
     fn the_page_names_an_intent_by_a_fixed_word() {
         assert_eq!(Intent::from_action("signin"), Some(Intent::SignIn));
         assert_eq!(Intent::from_action("google"), Some(Intent::Google));
+        assert_eq!(Intent::from_action("github"), Some(Intent::GitHub));
         assert_eq!(Intent::from_action("create"), Some(Intent::Create));
-        for other in ["", "Create", "register", "signout", "create&prompt=none"] {
+        for i in Intent::ALL {
+            assert_eq!(Intent::from_action(i.word()), Some(i));
+        }
+        for other in ["", "Create", "GitHub", "register", "signout", "create&prompt=none"] {
             assert_eq!(Intent::from_action(other), None, "{other}");
         }
+    }
+
+    /// The page keeps its own list of the words (it checks what the app sends, and offers a button per word). A word
+    /// added on one side only would go unnoticed: the page would read it as a plain sign-in, or the app would ignore
+    /// the page's request. So the two lists must be the same, in the same order.
+    #[test]
+    fn the_page_lists_the_same_intents() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../viewer/src/desktop/account-view.ts");
+        let ts = std::fs::read_to_string(path).expect("viewer/src/desktop/account-view.ts");
+        let start = "export const ACCOUNT_INTENTS = [";
+        let list = ts.split_once(start).and_then(|(_, rest)| rest.split_once(']')).map(|(l, _)| l).expect("ACCOUNT_INTENTS");
+        let page: Vec<&str> = list.split(',').map(|w| w.trim().trim_matches('"')).filter(|w| !w.is_empty()).collect();
+        let app: Vec<&str> = Intent::ALL.iter().map(|i| i.word()).collect();
+        assert_eq!(page, app, "ACCOUNT_INTENTS in account-view.ts and Intent::ALL differ");
     }
 }

@@ -27,7 +27,8 @@ with [Tauri 2](https://tauri.app).
   On first launch the app opens `~/Actuaria`.
 - Signing in to the Actuaria account (the one market.actuaria.io uses) is optional: the account button at the foot
   of the activity bar. Like the account site and the Marketplace, it offers **Continue with Google**, **Continue with
-  email** and **Create account**; all three are the same sign-in, and only the first page Keycloak shows differs.
+  GitHub**, **Continue with email** and **Create account**; all are the same sign-in, and only the first page
+  Keycloak shows differs.
   Sign-in happens in the default browser, against Keycloak (`auth.actuaria.io`, realm
   `market`), with the authorization code flow and PKCE; the browser hands the code back to a one-shot listener on
   `127.0.0.1` (RFC 8252). The app keeps the refresh token (an offline token) in the OS keychain (Keychain,
@@ -161,20 +162,20 @@ silently uninstalls the old app after installing (`src-tauri/windows/hooks.nsh`)
 
 The app signs in to the Actuaria account (Keycloak realm `market` on `auth.actuaria.io`) as the public client
 `studio-essentials`. The client is defined in Actuaria-io/eval-infra, `tofu/keycloak/clients.tf`, and managed
-there only. Gate B step B1a(4) enabled it (Actuaria-io/eval-infra#328). whoami's public route
-(`api.actuaria.io`, Gate B B9) is not open yet, so a signed-in app shows "Signed in" without a context until it is.
+there only. Gate B step B1a(4) enabled it (Actuaria-io/eval-infra#328), and step B9 opened whoami's public route
+at `api.actuaria.io` (Actuaria-io/eval-infra#339).
 What the app relies on:
 
 | Setting | Value | In the app |
 | --- | --- | --- |
 | Flow | Authorization code, PKCE `S256`, in the system browser | `desktop/account/src/oidc.rs` |
-| Entry | One flow for signing in and creating an account (`Intent`): Keycloak's sign-in page; `kc_idp_hint=google`; or `prompt=create`, its registration form, open while the realm's registration gate is (eval-infra `var.self_registration`). The page names one of `signin`, `google`, `create` and passes nothing else | `Intent` in `oidc.rs` |
+| Entry | One flow for signing in and creating an account (`Intent`): Keycloak's sign-in page; `kc_idp_hint=google` or `kc_idp_hint=github` (eval-infra#333); or `prompt=create`, its registration form, open while the realm's registration gate is (eval-infra `var.self_registration`). The page names one of `signin`, `google`, `github`, `create` and passes nothing else | `Intent` in `oidc.rs` |
 | Redirect URI | `http://127.0.0.1/callback` (Keycloak takes any port on a loopback redirect, RFC 8252 §7.3); the callback must carry the realm's `iss` (RFC 9207) | `loopback.rs` |
 | Scopes | `basic` by default; `offline_access` and `organization` optional. The app asks for `openid offline_access`: any other scope is refused with `invalid_scope`, and no `organization` scope means the personal context | `SCOPE` in `lib.rs` |
 | DPoP | The realm's client policy refuses a code redemption, refresh or revocation without a proof, and binds the refresh token to the proof's key. The app makes a P-256 key at each sign-in and keeps it with the refresh token | `dpop.rs`, `token.rs` |
 | Refresh tokens | Offline, rotated on every use (reuse 0), 7 days idle, 30 days at most | `resume` in `lib.rs` |
 | Consent | Required: the person grants the scopes on Keycloak's page once | |
-| Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). Until whoami's public route is open, the app shows only "Signed in" | `whoami.rs` |
+| Identity | The ID token carries `sub` and no email address. The app shows the context the market API's whoami names (`https://api.actuaria.io/whoami`: "Personal", or a company's name). If whoami doesn't answer, the app shows only "Signed in" | `whoami.rs` |
 
 Test the sign-in against Keycloak 26.8.2 with a realm that holds the client as eval-infra defines it, enabled
 (`desktop/account/tests/keycloak/realm-market.json`), a scripted browser and a stand-in whoami: one test signs in,
