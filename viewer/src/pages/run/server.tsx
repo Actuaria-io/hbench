@@ -81,7 +81,7 @@ export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: 
       <ServerStatus status={status} />
       <div className="run-row">
         {models.length ? (
-          <Field label="Model" required help={`${models.length} served; the agent asks for ${api.provider}/<model>.`}>
+          <Field label="Model" required help={`${models.length} served${api.prefix ? `; the agent asks for ${api.prefix}<model>` : ""}.`}>
             {(p) => (
               <Picker {...p} mono value={agent.model} onChange={(model) => onChange({ ...agent, model })} options={models.map((m) => ({ value: m, label: m }))} placeholder="Pick a model" />
             )}

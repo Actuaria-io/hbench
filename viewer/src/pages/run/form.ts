@@ -111,11 +111,12 @@ export const newAgent = (name = "oracle"): AgentDraft => ({
 const NO_SERVER = new Set(["oracle", "nop", "gemini-cli"]);
 export const takesServer = (agent: string) => !NO_SERVER.has(agent);
 
-/** How `agent` is pointed at a server: Anthropic's API for claude-code, OpenAI's for every other agent. */
+/** How `agent` is pointed at a server: Anthropic's API for claude-code, OpenAI's for every other agent. claude-code
+ * sends its model name to a custom base URL as it is, so it gets the server's own; the others take `openai/` off. */
 export function serverApi(agent: string) {
   return agent === "claude-code"
-    ? { provider: "anthropic", baseEnv: "ANTHROPIC_BASE_URL", keyEnv: "ANTHROPIC_API_KEY", v1: false }
-    : { provider: "openai", baseEnv: "OPENAI_BASE_URL", keyEnv: "OPENAI_API_KEY", v1: true };
+    ? { prefix: "", baseEnv: "ANTHROPIC_BASE_URL", keyEnv: "ANTHROPIC_API_KEY", v1: false }
+    : { prefix: "openai/", baseEnv: "OPENAI_BASE_URL", keyEnv: "OPENAI_API_KEY", v1: true };
 }
 
 /** The server root of a URL as typed (`host:port`, with or without scheme or `/v1`). */
@@ -139,7 +140,7 @@ function serverConfig(a: AgentDraft, s: ServerDraft) {
   const api = serverApi(a.name);
   const root = fromContainer(serverRoot(s.url));
   return {
-    model_name: `${api.provider}/${a.model.trim()}`,
+    model_name: `${api.prefix}${a.model.trim()}`,
     // Agents want some key even when the server checks none.
     env: { [api.baseEnv]: api.v1 ? `${root}/v1` : root, [api.keyEnv]: s.key.trim() || "no-key" },
     model_served_by: str(s.served_by),
@@ -520,10 +521,15 @@ function serverFrom(a: Obj): { model: string; server: ServerDraft | null; env: K
   const model = s(a.model_name);
   const api = serverApi(a.name);
   const base = env.find((e) => e.k === api.baseEnv)?.v;
-  if (!takesServer(a.name) || !base || !model.startsWith(`${api.provider}/`)) return { model, server: null, env };
-  const key = env.find((e) => e.k === api.keyEnv)?.v ?? "";
+  const keyed = env.find((e) => e.k === api.keyEnv);
+  // claude-code's model used to be written `anthropic/<model>`. One without it is a server's only with the key the
+  // launcher always sets: a gateway that takes another credential keeps its env as it is.
+  const old = a.name === "claude-code" && model.startsWith("anthropic/") ? "anthropic/" : "";
+  const prefix = old || api.prefix;
+  if (!takesServer(a.name) || !base || !model.startsWith(prefix) || (!prefix && !keyed)) return { model, server: null, env };
+  const key = keyed?.v ?? "";
   return {
-    model: model.slice(api.provider.length + 1),
+    model: model.slice(prefix.length),
     // Typed from this machine: its loopback again, not the container's name for it.
     server: { url: serverRoot(base).replace("://host.docker.internal", "://localhost"), key: key === "no-key" ? "" : key, served_by: s(a.model_served_by) },
     env: env.filter((e) => e.k !== api.baseEnv && e.k !== api.keyEnv),

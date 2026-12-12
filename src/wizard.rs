@@ -574,10 +574,10 @@ async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Loc
             );
         }
     }
-    let (provider, base_name, base, key_name) = if agent == "claude-code" {
-        ("anthropic", "ANTHROPIC_BASE_URL", inside, "ANTHROPIC_API_KEY")
+    let (base_name, base, key_name) = if agent == "claude-code" {
+        ("ANTHROPIC_BASE_URL", inside, "ANTHROPIC_API_KEY")
     } else {
-        ("openai", "OPENAI_BASE_URL", format!("{inside}/v1"), "OPENAI_API_KEY")
+        ("OPENAI_BASE_URL", format!("{inside}/v1"), "OPENAI_API_KEY")
     };
     let key = match key {
         Some(k) => {
@@ -602,7 +602,13 @@ async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Loc
         )
         .interact_text()?;
     let served_by = Some(by.trim().to_string()).filter(|b| !b.is_empty());
-    Ok((format!("{provider}/{id}"), Local { env, served_by }))
+    Ok((self_hosted_model(agent, &id), Local { env, served_by }))
+}
+
+/// `agent`'s model name for a self-hosted server's model `id`. claude-code sends its model name to a custom base URL
+/// as it is, so it gets the server's own; every other agent takes the `openai/` off.
+fn self_hosted_model(agent: &str, id: &str) -> String {
+    if agent == "claude-code" { id.to_string() } else { format!("openai/{id}") }
 }
 
 fn shell_quote(s: &str) -> String {
@@ -629,6 +635,13 @@ mod tests {
         for (p, _) in PROVIDERS {
             assert!(agents::model_connection::provider(p).is_some(), "{p} has no model_connection entry");
         }
+    }
+
+    #[test]
+    fn a_self_hosted_model_is_named_as_its_agent_sends_it() {
+        assert_eq!(self_hosted_model("claude-code", "deepseek-v41-flash"), "deepseek-v41-flash");
+        assert_eq!(self_hosted_model("claude-code", "mlx-community/Qwen3"), "mlx-community/Qwen3");
+        assert_eq!(self_hosted_model("opencode", "deepseek-v41-flash"), "openai/deepseek-v41-flash");
     }
 
     #[test]
