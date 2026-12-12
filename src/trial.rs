@@ -183,8 +183,9 @@ impl TrialResult {
 
 pub fn model_info(model: &Option<String>) -> Option<ModelInfo> {
     model.as_ref().map(|m| match m.split_once('/') {
-        Some((p, n)) => ModelInfo { name: n.into(), provider: Some(p.into()) },
-        None => ModelInfo { name: m.clone(), provider: None },
+        Some((p, n)) if !p.is_empty() => ModelInfo { name: n.into(), provider: Some(p.into()) },
+        // No provider, or a server's model named by its path (`/models/x.gguf`).
+        _ => ModelInfo { name: m.clone(), provider: None },
     })
 }
 

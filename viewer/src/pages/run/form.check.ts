@@ -31,7 +31,15 @@ const shb = fromConfig(shc, {}).agents[0];
 console.assert(shb.server?.url === "http://localhost:8080" && shb.model === "qwen3-coder" && shb.server.served_by === "tensorfold" && shb.env.length === 1, "server round trip");
 sh.agents[0] = { ...sh.agents[0], name: "claude-code", server: { url: "http://gpu.lan:8000", key: "k", served_by: "" } };
 const cc = toConfig(sh, {}).agents[0];
-console.assert(cc.model_name === "anthropic/qwen3-coder" && cc.env.ANTHROPIC_BASE_URL === "http://gpu.lan:8000" && cc.env.ANTHROPIC_API_KEY === "k" && !("model_served_by" in cc), "claude-code server");
+console.assert(cc.model_name === "qwen3-coder" && cc.env.ANTHROPIC_BASE_URL === "http://gpu.lan:8000" && cc.env.ANTHROPIC_API_KEY === "k" && !("model_served_by" in cc), "claude-code server");
+const loaded = (model_name: string, env: Record<string, string>) => fromConfig({ agents: [{ name: "claude-code", model_name, env }] }, {}).agents[0];
+const gpu = { ANTHROPIC_BASE_URL: "http://gpu.lan:8000", ANTHROPIC_API_KEY: "k" };
+for (const m of ["qwen3-coder", "mlx-community/Qwen3", "/models/q.gguf"]) {
+  const a = loaded(m, gpu);
+  console.assert(a.model === m && a.server?.url === "http://gpu.lan:8000" && a.server.key === "k" && !a.env.length, `claude-code server round trip: ${m}`);
+}
+console.assert(loaded("anthropic/qwen3-coder", gpu).model === "qwen3-coder", "an older run's prefix comes off");
+console.assert(loaded("openrouter/anthropic/claude-x", { ANTHROPIC_BASE_URL: "http://gw", ANTHROPIC_AUTH_TOKEN: "t" }).server === null, "a gateway with its own credential is not a server");
 sh.agents[0] = { ...sh.agents[0], model: "" };
 console.assert(draftErrors(sh, {}).includes("Pick the model the server serves."), "server model required");
 sh.agents[0] = { ...sh.agents[0], name: "oracle" };
