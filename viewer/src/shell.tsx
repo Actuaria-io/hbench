@@ -4,10 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { flushSync } from "react-dom";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import * as Icon from "./ui/icons";
-import { useApi } from "./lib/api";
+import { prefetch, useApi } from "./lib/api";
 import { useKey } from "./lib/state";
 import type { AppConfig, JobSummary, Page, TaskDefinitionSummary } from "./lib/types";
 import { ToastProvider } from "./ui/overlay";
+import { RUN_DATA } from "./pages/run/data";
 import { APP_NAME, isDesktop } from "./desktop/bridge";
 import { DesktopChrome } from "./desktop/DesktopChrome";
 
@@ -80,6 +81,11 @@ export function Shell() {
   );
 
   const tasksMode = config.data?.mode === "tasks";
+  // New run opens with its data already here.
+  const runs = !!config.data && !tasksMode;
+  useEffect(() => {
+    if (runs) RUN_DATA.forEach(prefetch);
+  }, [runs]);
   const links = tasksMode
     ? [{ to: "/task-definitions", label: "Tasks" }]
     : [

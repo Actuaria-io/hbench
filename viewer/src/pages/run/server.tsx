@@ -19,39 +19,60 @@ interface Probe {
   key_refused?: boolean;
 }
 
-type Status = { kind: "idle" } | { kind: "checking" } | { kind: "ok"; probe: Probe } | { kind: "key"; refused: boolean } | { kind: "error"; message: string };
+type Status = { kind: "idle" } | { kind: "ok"; probe: Probe } | { kind: "key"; refused: boolean } | { kind: "error"; message: string };
+
+// What each server answered last, for this session: a panel that opens again shows it at once, then asks again.
+const answers = new Map<string, Probe>();
+const answerKey = (s: ServerDraft) => `${s.url.trim()}\n${s.key}`;
+const known = (s: ServerDraft): Status => {
+  const probe = answers.get(answerKey(s));
+  return probe ? { kind: "ok", probe } : { kind: "idle" };
+};
 
 export const NEW_SERVER: ServerDraft = { url: "http://localhost:8080", key: "", served_by: "" };
 
 export function ServerPanel({ agent, setup, onChange }: { agent: AgentDraft; setup: ServerSetup; onChange: (a: AgentDraft) => void }) {
   const server = agent.server ?? NEW_SERVER;
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [status, setStatus] = useState<Status>(() => known(server));
+  // A panel that opens on a server it has no answer from asks at once (below), and says so from its first frame.
+  const [checking, setChecking] = useState(() => !!server.url.trim() && !answers.has(answerKey(server)));
   // The latest draft, for answers that arrive after more typing.
   const latest = useRef(agent);
   latest.current = agent;
   const setServer = (patch: Partial<ServerDraft>) => onChange({ ...agent, server: { ...server, ...patch } });
 
-  const check = async () => {
+  // `quiet` asks again without showing it, when the last answer is already on screen.
+  const check = async (quiet = false) => {
     const s = latest.current.server ?? NEW_SERVER;
     if (!s.url.trim()) return;
-    setStatus({ kind: "checking" });
+    const key = answerKey(s);
+    setStatus(known(s));
+    setChecking(!(quiet && answers.has(key)));
     try {
       const probe = await send<Probe>("POST", "/api/run/server-models", { url: s.url, key: s.key });
-      if (probe.needs_key) return setStatus({ kind: "key", refused: !!probe.key_refused });
+      if (probe.needs_key) {
+        answers.delete(key);
+        return setStatus({ kind: "key", refused: !!probe.key_refused });
+      }
+      answers.set(key, probe);
       setStatus({ kind: "ok", probe });
       // Fill what the answer settles: the only model, or what the server says it is.
       const a = latest.current;
       const cur = a.server ?? NEW_SERVER;
       const models = probe.models ?? [];
       const model = models.length === 1 || (models.length && !models.includes(a.model.trim())) ? models[0] : a.model;
-      onChange({ ...a, model, server: { ...cur, served_by: cur.served_by || probe.served_by || "" } });
+      const served_by = cur.served_by || probe.served_by || "";
+      if (model !== a.model || served_by !== cur.served_by) onChange({ ...a, model, server: { ...cur, served_by } });
     } catch (e) {
+      answers.delete(key);
       setStatus({ kind: "error", message: (e as Error).message });
+    } finally {
+      setChecking(false);
     }
   };
   // Ask once when the panel opens; after that, on Connect, Enter or leaving the URL/key fields.
   useEffect(() => {
-    void check();
+    void check(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const models = status.kind === "ok" ? (status.probe.models ?? []) : [];
@@ -74,11 +95,11 @@ export function ServerPanel({ agent, setup, onChange }: { agent: AgentDraft; set
           spellCheck={false}
           help={inside !== root ? `The agent's container reaches it at ${inside}.` : "OpenAI-compatible: it serves /v1/models."}
         />
-        <button type="button" className="btn run-browse" onClick={() => void check()} disabled={status.kind === "checking" || !server.url.trim()}>
-          {status.kind === "checking" ? <span className="dk-spin" aria-hidden="true" /> : <Icon.Refresh size={13} />} Connect
+        <button type="button" className="btn run-browse" onClick={() => void check()} disabled={checking || !server.url.trim()}>
+          {checking ? <span className="dk-spin" aria-hidden="true" /> : <Icon.Refresh size={13} />} Connect
         </button>
       </div>
-      <ServerStatus status={status} />
+      <ServerStatus status={status} checking={checking} />
       <div className="run-row">
         {models.length ? (
           <Field label="Model" required help={`${models.length} served${setup.model_prefix ? `; the agent asks for ${setup.model_prefix}<model>` : ""}.`}>
@@ -117,7 +138,7 @@ export function ServerPanel({ agent, setup, onChange }: { agent: AgentDraft; set
   );
 }
 
-function ServerStatus({ status }: { status: Status }) {
+function ServerStatus({ status, checking }: { status: Status; checking: boolean }) {
   if (status.kind === "ok") {
     const n = status.probe.models?.length ?? 0;
     return (
@@ -134,5 +155,16 @@ function ServerStatus({ status }: { status: Status }) {
         <Icon.Alert size={12} /> {status.message}
       </p>
     );
-  return null;
+  // The line is always there, so asking the server and its answer don't move the fields below.
+  if (checking)
+    return (
+      <p className="run-server__status muted" role="status">
+        Connecting…
+      </p>
+    );
+  return (
+    <p className="run-server__status" aria-hidden="true">
+      &nbsp;
+    </p>
+  );
 }

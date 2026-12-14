@@ -19,6 +19,7 @@ import { Picker } from "../../ui/Combobox";
 import { RetryPicker } from "./RetryPicker";
 import { cleanupOf, envKeyError, gitUrlError, hostsError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
 import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./catalog";
+import { HISTORY, MODELS, OPTIONS } from "./data";
 import { useDetails } from "./details";
 import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, serverSetup, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
 import { NEW_SERVER, ServerPanel } from "./server";
@@ -43,10 +44,10 @@ export default function Run() {
   useTitle("New run");
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const options = useApi<RunOptions>("/api/run/options");
+  const options = useApi<RunOptions>(OPTIONS);
   const catalog = useCatalog();
-  const history = useApi<History>("/api/run/history?limit=20");
-  const models = useApi<{ models: string[] }>("/api/run/models");
+  const history = useApi<History>(HISTORY);
+  const models = useApi<{ models: string[] }>(MODELS);
   const [draft, setDraft] = useStored<Draft>("run:draft", emptyDraft(), persistable);
   const [launched, setLaunched] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiError | Error | null>(null);
@@ -756,14 +757,19 @@ function JobSection({ draft, up, opts, jobNameServerError }: { draft: Draft; up:
 
 // ---------------------------------------------------------------- preview, history, launch status
 
+// The preview's height: a config is always longer, so the box waiting for it is this tall too.
+const PREVIEW_HEIGHT = "52vh";
+// The config.yaml shown last, so the preview opens with it and then takes the draft's own.
+let lastYaml: string | undefined;
+
 function Preview({ config }: { config: Obj }) {
   const body = useDebounced(config, 350);
-  const [yaml, setYaml] = useState<string>();
+  const [yaml, setYaml] = useState(lastYaml);
   const [err, setErr] = useState<string>();
   useEffect(() => {
     let live = true;
     send<string>("POST", "/api/run/config.yaml", body)
-      .then((t) => live && (setYaml(t), setErr(undefined)))
+      .then((t) => live && (setYaml((lastYaml = t)), setErr(undefined)))
       .catch((e) => live && setErr(e.message));
     return () => {
       live = false;
@@ -789,7 +795,7 @@ function Preview({ config }: { config: Obj }) {
         <p className="run-cli mono">
           <span className="faint">$</span> hbench run -c config.yaml
         </p>
-        {err ? <p className="field__help is-error">{err}</p> : yaml ? <CodeView code={yaml} lang="yaml" lines={false} maxHeight="52vh" /> : <span className="skeleton" />}
+        {err ? <p className="field__help is-error">{err}</p> : yaml ? <CodeView code={yaml} lang="yaml" lines={false} maxHeight={PREVIEW_HEIGHT} /> : <span className="skeleton" style={{ height: PREVIEW_HEIGHT }} />}
       </div>
     </div>
   );
