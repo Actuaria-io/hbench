@@ -399,8 +399,11 @@ impl App {
                 let providers: Vec<Value> = crate::wizard::PROVIDERS.iter().map(|(p, ms)| json!({"id": p, "models": ms})).collect();
                 let suggested: Map<String, Value> =
                     crate::wizard::TOP_AGENTS.iter().filter_map(|(a, _, m)| Some((a.to_string(), json!((*m)?)))).collect();
+                // How each agent is pointed at a self-hosted model server; null where it can't be.
+                let servers: Map<String, Value> =
+                    agents.iter().map(|a| (a.to_string(), json!(crate::agents::model_server::server_setup(a)))).collect();
                 ok_json(json!({
-                    "agents": agents, "agent_kwargs": kwargs, "environments": ENVIRONMENTS, "resource_modes": RESOURCE_MODES,
+                    "agents": agents, "agent_kwargs": kwargs, "agent_servers": servers, "environments": ENVIRONMENTS, "resource_modes": RESOURCE_MODES,
                     "providers": providers, "suggested_models": suggested, "error_kinds": crate::env::ErrorKind::NAMES,
                     "credentials": run_credentials(&agents),
                     "defaults": serde_json::to_value(crate::config::JobConfig::default()).unwrap_or_default(), "jobs_dir": self.folder.to_string_lossy(),

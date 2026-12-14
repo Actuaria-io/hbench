@@ -65,6 +65,8 @@ impl OpenCode {
                 && ["anthropic", "google", "openai"].contains(&prov)
             {
                 pc["options"] = json!({"baseURL": u}); // opencode reads baseURL from provider.options
+                // Titles and summaries go to a small model of the provider's own, which another server doesn't serve.
+                c.insert("small_model".into(), json!(format!("{prov}/{model_id}")));
             }
             c.insert("provider".into(), json!({prov: pc}));
         }
@@ -384,6 +386,11 @@ mod tests {
         let c = a.config().unwrap().unwrap();
         assert_eq!(c["mcp"]["fs"], json!({"type": "local", "command": ["npx", "-y", "fs"]}));
         assert_eq!(c["provider"]["openai"], json!({"models": {"gpt-5": {}}, "options": {"baseURL": "http://p/v1", "timeout": 5}}));
+        // Another server serves no small model of OpenAI's, so titles go to the run's model too.
+        assert_eq!(c["small_model"], "openai/gpt-5");
+        assert!(agent(json!({}), &[("OPENAI_BASE_URL", "")]).config().unwrap().unwrap().get("small_model").is_none());
+        let own = agent(json!({"opencode_config": {"small_model": "openai/tiny"}}), &[("OPENAI_BASE_URL", "http://p/v1")]);
+        assert_eq!(own.config().unwrap().unwrap()["small_model"], "openai/tiny");
         assert_eq!(c["permission"], json!({"bash": "ask", "webfetch": "deny", "websearch": "deny"}));
         assert_eq!(
             agent(json!({"disable_web_search": true, "opencode_config": {"permission": "allow"}}), &[]).config().unwrap().unwrap()["permission"]

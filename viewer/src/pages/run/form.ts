@@ -1,5 +1,5 @@
 // The launcher's draft (all strings, as typed) and its conversion to/from hbench's JobConfig JSON (src/config.rs).
-import type { KwargSpec, Obj } from "../../lib/types";
+import type { AgentServers, KwargSpec, Obj, ServerSetup } from "../../lib/types";
 import { boundsError, envKeyError, gitUrlError, hostsError, httpUrlError, jobNameError, modelError, takesModel } from "./pick";
 import { globEscape, literalNames, picksByHand, type Picked } from "./task-pick";
 
@@ -105,19 +105,15 @@ export const newAgent = (name = "oracle"): AgentDraft => ({
 });
 
 // ---------------------------------------------------------------- self-hosted model servers
-// The same answers as the `hbench run` wizard's "self-hosted" provider (pick_self_hosted in src/wizard.rs).
+// The same answers as the `hbench run` wizard's "self-hosted" provider (pick_self_hosted in src/wizard.rs): both
+// read how each agent is pointed at a server from src/agents/model_server.rs, here as `agent_servers`.
 
-/** Agents a model server can't stand in for: no model at all, or only Gemini's API. */
-const NO_SERVER = new Set(["oracle", "nop", "gemini-cli"]);
-export const takesServer = (agent: string) => !NO_SERVER.has(agent);
+/** OpenAI's API: how an agent `servers` doesn't name is pointed at a server. */
+const OPENAI: ServerSetup = { model_prefix: "openai/", base_url_env: "OPENAI_BASE_URL", v1: true, api_key_env: "OPENAI_API_KEY", kwargs: [], from_host: false };
 
-/** How `agent` is pointed at a server: Anthropic's API for claude-code, OpenAI's for every other agent. claude-code
- * sends its model name to a custom base URL as it is, so it gets the server's own; the others take `openai/` off. */
-export function serverApi(agent: string) {
-  return agent === "claude-code"
-    ? { prefix: "", baseEnv: "ANTHROPIC_BASE_URL", keyEnv: "ANTHROPIC_API_KEY", v1: false }
-    : { prefix: "openai/", baseEnv: "OPENAI_BASE_URL", keyEnv: "OPENAI_API_KEY", v1: true };
-}
+/** How `agent` is pointed at a server, or null when it can't be: it runs no model, or only its maker's service. */
+export const serverSetup = (agent: string, servers: AgentServers): ServerSetup | null => (agent in servers ? servers[agent] : OPENAI);
+export const takesServer = (agent: string, servers: AgentServers) => !!serverSetup(agent, servers);
 
 /** The server root of a URL as typed (`host:port`, with or without scheme or `/v1`). */
 export function serverRoot(typed: string): string {
@@ -135,14 +131,17 @@ export function fromContainer(root: string): string {
   return `${m[1]}://${LOOPBACK.has(m[2].toLowerCase()) ? "host.docker.internal" : m[2]}${m[3]}`;
 }
 
-/** The env, model and label that point an agent at its server. */
-function serverConfig(a: AgentDraft, s: ServerDraft) {
-  const api = serverApi(a.name);
-  const root = fromContainer(serverRoot(s.url));
+/** The server's URL as `setup`'s agent reaches it: from its container, unless it calls the model from this machine. */
+export const reachedAt = (setup: ServerSetup, root: string) => (setup.from_host ? root : fromContainer(root));
+
+/** The model, env, options and label that point an agent at its server. */
+function serverConfig(a: AgentDraft, s: ServerDraft, setup: ServerSetup) {
+  const root = reachedAt(setup, serverRoot(s.url));
   return {
-    model_name: `${api.prefix}${a.model.trim()}`,
+    model_name: `${setup.model_prefix}${a.model.trim()}`,
     // Agents want some key even when the server checks none.
-    env: { [api.baseEnv]: api.v1 ? `${root}/v1` : root, [api.keyEnv]: s.key.trim() || "no-key" },
+    env: { [setup.base_url_env]: setup.v1 ? `${root}/v1` : root, [setup.api_key_env]: s.key.trim() || "no-key" },
+    kwargs: Object.fromEntries(setup.kwargs),
     model_served_by: str(s.served_by),
   };
 }
@@ -240,7 +239,7 @@ export function taskPickError(d: Draft): string | undefined {
 }
 
 /** All blocking errors (for the submit gate). */
-export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): string[] {
+export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>, servers: AgentServers = {}): string[] {
   const errs: (string | undefined)[] = [
     sourceError(d),
     versionError(d),
@@ -260,7 +259,7 @@ export function draftErrors(d: Draft, specs: Record<string, KwargSpec[]>): strin
   ];
   for (const a of d.agents) {
     if (!a.name) errs.push("Pick an agent.");
-    if (a.server && takesServer(a.name)) {
+    if (a.server && takesServer(a.name, servers)) {
       if (!a.server.url.trim()) errs.push("Give the model server's URL.");
       if (!a.model.trim()) errs.push("Pick the model the server serves.");
     }
@@ -312,7 +311,7 @@ function kwargValue(spec: KwargSpec | undefined, raw: string): unknown {
   }
 }
 
-export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>): Obj {
+export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>, servers: AgentServers = {}): Obj {
   const cfg: Obj = {
     n_attempts: num(d.job.n_attempts) ?? 1,
     n_concurrent_trials: num(d.job.n_concurrent_trials) ?? 4,
@@ -362,7 +361,8 @@ export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>): Obj {
         kwargs[k] = kwargValue(sp.find((s) => s.key === k), raw);
       }
       for (const { k, v } of a.custom) if (k.trim()) kwargs[k.trim()] = loose(v);
-      const server = a.server && takesServer(a.name) ? serverConfig(a, a.server) : null;
+      const setup = a.server && serverSetup(a.name, servers);
+      const server = a.server && setup ? serverConfig(a, a.server, setup) : null;
       return {
         name: a.name,
         model_name: server ? server.model_name : str(a.model),
@@ -373,7 +373,8 @@ export function toConfig(d: Draft, specs: Record<string, KwargSpec[]>): Obj {
         max_timeout_sec: num(a.max_timeout_sec),
         skills: list(a.skills),
         extra_allowed_hosts: list(a.extra_allowed_hosts),
-        kwargs,
+        // What the server needs, unless the form sets that option itself.
+        kwargs: { ...server?.kwargs, ...kwargs },
         env: { ...kvObj(a.env), ...server?.env },
       };
     }),
@@ -416,7 +417,7 @@ const kvFrom = (o: unknown): KV[] => Object.entries((o as Obj) ?? {}).map(([k, v
 const join = (v: unknown, sep = ", ") => (Array.isArray(v) ? v.join(sep) : "");
 const objText = (o: unknown) => (o && typeof o === "object" && Object.keys(o).length ? JSON.stringify(o, null, 2) : "");
 
-export function fromConfig(c: Obj, specs: Record<string, KwargSpec[]>): Draft {
+export function fromConfig(c: Obj, specs: Record<string, KwargSpec[]>, servers: AgentServers = {}): Draft {
   const d = emptyDraft();
   const ds = c.datasets?.[0];
   const task = c.tasks?.[0];
@@ -449,13 +450,16 @@ export function fromConfig(c: Obj, specs: Record<string, KwargSpec[]>): Draft {
   if (Array.isArray(c.agents) && c.agents.length) {
     d.agents = c.agents.map((a: Obj) => {
       const declared = new Set((specs[a.name] ?? []).map((x) => x.key));
+      const { model, server, env } = serverFrom(a, servers);
+      // The options a server needs come back from its setup, not as ones the form set.
+      const fromSetup = new Map(server ? serverSetup(a.name, servers)?.kwargs : []);
       const kw: Record<string, string> = {};
       const custom: KV[] = [];
       for (const [k, v] of Object.entries((a.kwargs as Obj) ?? {})) {
+        if (fromSetup.get(k) === s(v)) continue;
         if (declared.has(k)) kw[k] = s(v);
         else custom.push({ k, v: s(v) });
       }
-      const { model, server, env } = serverFrom(a);
       return {
         ...newAgent(a.name ?? "oracle"),
         model,
@@ -516,23 +520,24 @@ export function fromConfig(c: Obj, specs: Record<string, KwargSpec[]>): Draft {
 }
 
 /** A loaded agent that points at a model server through its env (the launcher's or the wizard's) shows as one again. */
-function serverFrom(a: Obj): { model: string; server: ServerDraft | null; env: KV[] } {
+function serverFrom(a: Obj, servers: AgentServers): { model: string; server: ServerDraft | null; env: KV[] } {
   const env = kvFrom(a.env);
   const model = s(a.model_name);
-  const api = serverApi(a.name);
-  const base = env.find((e) => e.k === api.baseEnv)?.v;
-  const keyed = env.find((e) => e.k === api.keyEnv);
+  const setup = serverSetup(a.name, servers);
+  if (!setup) return { model, server: null, env };
+  const base = env.find((e) => e.k === setup.base_url_env)?.v;
+  const keyed = env.find((e) => e.k === setup.api_key_env);
   // claude-code's model used to be written `anthropic/<model>`. One without it is a server's only with the key the
   // launcher always sets: a gateway that takes another credential keeps its env as it is.
   const old = a.name === "claude-code" && model.startsWith("anthropic/") ? "anthropic/" : "";
-  const prefix = old || api.prefix;
-  if (!takesServer(a.name) || !base || !model.startsWith(prefix) || (!prefix && !keyed)) return { model, server: null, env };
+  const prefix = old || setup.model_prefix;
+  if (!base || !model.startsWith(prefix) || (!prefix && !keyed)) return { model, server: null, env };
   const key = keyed?.v ?? "";
   return {
     model: model.slice(prefix.length),
     // Typed from this machine: its loopback again, not the container's name for it.
     server: { url: serverRoot(base).replace("://host.docker.internal", "://localhost"), key: key === "no-key" ? "" : key, served_by: s(a.model_served_by) },
-    env: env.filter((e) => e.k !== api.baseEnv && e.k !== api.keyEnv),
+    env: env.filter((e) => e.k !== setup.base_url_env && e.k !== setup.api_key_env),
   };
 }
 

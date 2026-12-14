@@ -6,7 +6,8 @@ import * as Icon from "../../ui/icons";
 import { send } from "../../lib/api";
 import { Field, Text } from "./fields";
 import { Picker } from "../../ui/Combobox";
-import { fromContainer, serverApi, serverRoot, type AgentDraft, type ServerDraft } from "./form";
+import type { ServerSetup } from "../../lib/types";
+import { reachedAt, serverRoot, type AgentDraft, type ServerDraft } from "./form";
 
 interface Probe {
   root: string;
@@ -22,7 +23,7 @@ type Status = { kind: "idle" } | { kind: "checking" } | { kind: "ok"; probe: Pro
 
 export const NEW_SERVER: ServerDraft = { url: "http://localhost:8080", key: "", served_by: "" };
 
-export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: (a: AgentDraft) => void }) {
+export function ServerPanel({ agent, setup, onChange }: { agent: AgentDraft; setup: ServerSetup; onChange: (a: AgentDraft) => void }) {
   const server = agent.server ?? NEW_SERVER;
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   // The latest draft, for answers that arrive after more typing.
@@ -55,8 +56,7 @@ export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: 
 
   const models = status.kind === "ok" ? (status.probe.models ?? []) : [];
   const root = serverRoot(server.url);
-  const inside = fromContainer(root);
-  const api = serverApi(agent.name);
+  const inside = reachedAt(setup, root);
   const onEnter = (e: React.KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), void check());
 
   return (
@@ -81,7 +81,7 @@ export function ServerPanel({ agent, onChange }: { agent: AgentDraft; onChange: 
       <ServerStatus status={status} />
       <div className="run-row">
         {models.length ? (
-          <Field label="Model" required help={`${models.length} served${api.prefix ? `; the agent asks for ${api.prefix}<model>` : ""}.`}>
+          <Field label="Model" required help={`${models.length} served${setup.model_prefix ? `; the agent asks for ${setup.model_prefix}<model>` : ""}.`}>
             {(p) => (
               <Picker {...p} mono value={agent.model} onChange={(model) => onChange({ ...agent, model })} options={models.map((m) => ({ value: m, label: m }))} placeholder="Pick a model" />
             )}

@@ -564,10 +564,16 @@ An agent's model can come from a self-hosted, OpenAI-compatible server (llama.cp
 instead of a provider: "Use a self-hosted server" under Model takes the server's URL and, if it checks one, an API
 key (`${VAR}` reads it from `hbench view`'s environment). `POST /api/run/server-models` lists the models the server's
 `/v1/models` serves and guesses `model_served_by` from its `Server` header. The run then gets what the `hbench run`
-wizard's self-hosted choice gives: `openai/<model>` with `OPENAI_BASE_URL`/`OPENAI_API_KEY` (claude-code: `<model>`
-as the server names it, with `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`), the URL as the agent's container reaches it
-(this machine's loopback becomes `host.docker.internal`), and `model_served_by`. Loading such a run from Recent runs
-shows the server again.
+wizard's self-hosted choice gives, which is the agent's own way to reach a server (`agent_servers` in
+`GET /api/run/options`, from `src/agents/model_server.rs`): for most agents `openai/<model>` with
+`OPENAI_BASE_URL`/`OPENAI_API_KEY`; claude-code `<model>` as the server names it, with
+`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`; cline-cli `openai:<model>`; nemo-agent, pi and vibe also the agent option
+that selects an OpenAI-compatible endpoint (`llm_type=openai`, `model_api=openai-completions`, `backend=generic`).
+The URL is the one the agent reaches the server at: this machine's loopback becomes `host.docker.internal` for an agent
+in the task's container, and stays as typed for the agents that call the model from this machine (`terminus`,
+`terminus-1`, `terminus-2`, `computer-1`, `dspy-rlm`). An agent that runs only its maker's service (`cursor-cli`,
+`copilot-cli`, `devin`, `gemini-cli`, `kimi-code`, `deepseek-harness`, `junie`…) is not offered a server. Loading such
+a run from Recent runs shows the server again.
 
 After changing the UI:
 
