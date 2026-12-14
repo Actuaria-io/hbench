@@ -312,9 +312,26 @@ export interface KwargSpec {
   maximum?: number;
 }
 
+/** How an agent is pointed at a self-hosted, OpenAI-compatible model server (src/agents/model_server.rs). */
+export interface ServerSetup {
+  /** Goes before the server's model id to make the agent's model name. */
+  model_prefix: string;
+  base_url_env: string;
+  /** Whether the URL in `base_url_env` ends in `/v1`. */
+  v1: boolean;
+  api_key_env: string;
+  /** Agent options the server needs, as `[key, value]`. */
+  kwargs: [string, string][];
+  /** The agent calls the model from this machine, not from the task's container. */
+  from_host: boolean;
+}
+/** Per agent; null where the agent can't be pointed at a server. */
+export type AgentServers = Record<string, ServerSetup | null>;
+
 export interface RunOptions {
   agents: string[];
   agent_kwargs: Record<string, KwargSpec[]>;
+  agent_servers: AgentServers;
   environments: string[];
   resource_modes: string[];
   /** The model pick list: providers with their usual models (the `hbench run` wizard's). */

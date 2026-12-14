@@ -72,7 +72,9 @@ impl Aider {
         let skip = provider(&prov).map(|p| p.api_key_envs).unwrap_or(&[]);
         let mut env: BTreeMap<String, String> = conn.env.into_iter().filter(|(k, _)| !skip.contains(&k.as_str())).collect();
         env.insert("AIDER_API_KEY".into(), format!("{prov}={key}"));
-        Ok((env, model.to_string()))
+        // A model another server serves is no name litellm knows: it needs the provider to pick the API.
+        let model = if conn.configured_base_url.is_some() { format!("{prov}/{model}") } else { model.to_string() };
+        Ok((env, model))
     }
 }
 
@@ -165,6 +167,13 @@ mod tests {
         let g = agent(json!({}), &[], Some("google/gemini-x")).unwrap();
         assert!(g.run_env().unwrap_err().to_string().contains("Unsupported provider: google"));
         assert!(agent(json!({}), &[], Some("gpt-4o")).unwrap().run_env().is_err());
+    }
+
+    #[test]
+    fn a_model_behind_a_base_url_keeps_its_provider() {
+        let env = [("OPENAI_API_KEY", "k"), ("OPENAI_BASE_URL", "http://gpu:8000/v1")];
+        let (env, model) = agent(json!({}), &env, Some("openai/org/qwen3")).unwrap().run_env().unwrap();
+        assert_eq!((model.as_str(), env["OPENAI_BASE_URL"].as_str()), ("openai/org/qwen3", "http://gpu:8000/v1"));
     }
 
     #[test]

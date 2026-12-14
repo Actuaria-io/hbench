@@ -121,6 +121,8 @@ impl GrokBuild {
         }
         if let (Some(p), Some(slug)) = (&self.provider, &self.model_slug) {
             let (base_url, env_key, api_backend) = provider(p).unwrap();
+            // `<PROVIDER>_BASE_URL` points the provider's API at another server.
+            let base_url = self.args.get_env(&format!("{}_BASE_URL", p.to_uppercase())).unwrap_or_else(|| base_url.into());
             config["models"] = json!({"default": slug, "session_summary": slug, "image_description": slug, "web_search": slug});
             config["model"] =
                 json!({slug: {"name": slug, "model": slug, "base_url": base_url, "env_key": env_key, "api_backend": api_backend}});
@@ -560,6 +562,13 @@ mod tests {
         assert_eq!(t["harness"]["disable_codebase_upload"].as_bool(), Some(true));
         let b = agent(json!({}), &[], Some("myorg/team/model")).unwrap();
         assert_eq!((b.provider.as_deref(), b.model_slug.as_deref()), (None, Some("team/model")));
+        let own = agent(json!({}), &[("OPENAI_API_KEY", "k"), ("OPENAI_BASE_URL", "")], Some("openai/gpt-x")).unwrap();
+        let t: toml::Value = toml::from_str(&own.config_toml().unwrap()).unwrap();
+        assert_eq!(t["model"]["gpt-x"]["base_url"].as_str(), Some("https://api.openai.com/v1"));
+        let server =
+            agent(json!({}), &[("OPENAI_API_KEY", "k"), ("OPENAI_BASE_URL", "http://gpu:8000/v1")], Some("openai/org/qwen3")).unwrap();
+        let t: toml::Value = toml::from_str(&server.config_toml().unwrap()).unwrap();
+        assert_eq!(t["model"]["org/qwen3"]["base_url"].as_str(), Some("http://gpu:8000/v1"));
     }
 
     #[test]

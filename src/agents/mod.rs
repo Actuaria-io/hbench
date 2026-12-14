@@ -5,6 +5,7 @@ pub mod dspy_rlm;
 pub mod installed;
 pub mod llm;
 pub mod model_connection;
+pub mod model_server;
 pub mod nop;
 pub mod oracle;
 pub mod pricing;

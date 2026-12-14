@@ -1,9 +1,9 @@
 //! openhands-sdk: the OpenHands SDK in its own venv, driven by assets/agents/openhands-sdk/openhands_sdk_runner.py.
 
 use super::common::{installed_dir, skills_dir, uv_install};
-use super::openhands::{opt_bool, opt_f64, opt_int, opt_str, raw_env};
+use super::openhands::{SPEC, opt_bool, opt_f64, opt_int, opt_str, raw_env};
 use super::pins;
-use super::{ensure_system_dependencies, exec_agent, exec_root_checked};
+use super::{connection, ensure_system_dependencies, exec_agent, exec_root_checked};
 use crate::agents::{Agent, AgentArgs, AgentBox, AgentContext, AgentCtx};
 use crate::env::quote;
 use crate::fmt::float_with_point;
@@ -89,9 +89,13 @@ impl OpenHandsSdk {
 
     fn run_env(&self) -> Result<BTreeMap<String, String>> {
         let mut env = BTreeMap::new();
-        let Some(key) = raw_env(&self.args, "LLM_API_KEY") else { bail!("LLM_API_KEY environment variable must be set") };
+        // LLM_API_KEY and LLM_BASE_URL, else the model's provider's own (`OPENAI_API_KEY`, `OPENAI_BASE_URL`), as openhands.
+        let conn = connection(&self.args, SPEC);
+        let Some(key) = raw_env(&self.args, "LLM_API_KEY").or(conn.api_key) else {
+            bail!("LLM_API_KEY environment variable must be set (or the model's provider's API key variable)")
+        };
         env.insert("LLM_API_KEY".into(), key);
-        if let Some(u) = raw_env(&self.args, "LLM_BASE_URL") {
+        if let Some(u) = raw_env(&self.args, "LLM_BASE_URL").or(conn.configured_base_url) {
             env.insert("LLM_BASE_URL".into(), u);
         }
         let Some(model) = self.args.model_name.clone().filter(|m| !m.is_empty()).or_else(|| raw_env(&self.args, "LLM_MODEL")) else {
@@ -282,6 +286,15 @@ mod tests {
             ("k", "https://custom.api", "anthropic/claude-sonnet-4-5")
         );
         assert_eq!((e["LLM_REASONING_EFFORT"].as_str(), e["MAX_ITERATIONS"].as_str(), e["LLM_TEMPERATURE"].as_str()), ("max", "15", "0.7"));
+        // Without LLM_API_KEY and LLM_BASE_URL, the model's provider's own.
+        let own = [("LLM_API_KEY", ""), ("LLM_BASE_URL", ""), ("OPENAI_API_KEY", "ok"), ("OPENAI_BASE_URL", "http://gpu:8000/v1")];
+        if std::env::var("LLM_API_KEY").is_err() && std::env::var("LLM_BASE_URL").is_err() {
+            let e = agent(json!({}), &own[2..], Some("openai/org/qwen3")).unwrap().run_env().unwrap();
+            assert_eq!(
+                (e["LLM_API_KEY"].as_str(), e["LLM_BASE_URL"].as_str(), e["LLM_MODEL"].as_str()),
+                ("ok", "http://gpu:8000/v1", "openai/org/qwen3")
+            );
+        }
         assert_eq!(e["LITELLM_EXTRA_BODY"], "{\"return_token_ids\": true}");
         assert_eq!(e["LOAD_SKILLS"], "0");
         assert_eq!(e["SKILL_PATHS"], DEFAULT_SKILL_PATHS.join(":"));

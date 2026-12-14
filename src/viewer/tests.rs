@@ -256,6 +256,16 @@ fn a_run_with_an_empty_include_list_is_refused() {
 fn run_options_carry_the_pick_lists() {
     let (status, o) = get(&fixture(), "/api/run/options");
     assert_eq!(status, 200);
+    // How each agent is pointed at a self-hosted server, for every agent offered; null where it can't be.
+    let servers = o["agent_servers"].as_object().unwrap();
+    assert_eq!(servers.len(), o["agents"].as_array().unwrap().len());
+    assert_eq!(
+        servers["nemo-agent"],
+        json!({"model_prefix": "openai/", "base_url_env": "OPENAI_BASE_URL", "v1": true, "api_key_env": "OPENAI_API_KEY",
+               "kwargs": [["llm_type", "openai"]], "from_host": false})
+    );
+    assert_eq!((&servers["claude-code"]["model_prefix"], &servers["claude-code"]["v1"]), (&json!(""), &json!(false)));
+    assert!(servers["cursor-cli"].is_null() && servers["oracle"].is_null());
     let anthropic = o["providers"].as_array().unwrap().iter().find(|p| p["id"] == "anthropic").expect("anthropic is offered");
     assert!(anthropic["models"].as_array().is_some_and(|m| !m.is_empty()));
     let claude = o["suggested_models"]["claude-code"].as_str().unwrap();
