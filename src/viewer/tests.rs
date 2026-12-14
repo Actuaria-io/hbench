@@ -338,3 +338,50 @@ fn a_stopped_job_is_not_running() {
     drop(held);
     assert_eq!(state(&app), (false, false, json!(true)));
 }
+
+#[test]
+fn report_is_one_page_of_results_and_nothing_else() {
+    let app = fixture();
+    let r = handle(
+        &app,
+        &Req { method: "GET", url: "/api/jobs/2026-01-02__00-00-00/report.html", origin: None, host: Some("127.0.0.1:8080"), body: b"" },
+    );
+    let page = String::from_utf8(r.body).unwrap();
+    assert_eq!((r.status, r.ctype.as_str()), (200, "text/html; charset=utf-8"));
+    assert!(r.headers.iter().any(|(k, v)| *k == "Content-Security-Policy" && v.starts_with("default-src 'none'")));
+    for shown in ["2026-01-02__00-00-00", "a__1", "b__1", "AgentTimeoutError", "claude-code", "ds@2", "0.750"] {
+        assert!(page.contains(shown), "{shown} is in the report");
+    }
+    // Nothing of this machine, and nothing a browser would fetch or run.
+    for kept in [app.folder.to_string_lossy().as_ref(), "x.txt", "<script", "http://", "https://", "src="] {
+        assert!(!page.contains(kept), "{kept} is not in the report");
+    }
+    assert_eq!(get(&app, "/api/jobs/nope/report.html").0, 404);
+    // A folder without results has no report.
+    assert_eq!(get(&app, "/api/jobs/2025-01-01__00-00-00/report.html").0, 409);
+}
+
+#[test]
+fn sharing_is_off_where_runs_are() {
+    let open = App::new(fixture().folder, Mode::Jobs, false);
+    for url in ["/api/share/tools", "/api/share/links", "/api/jobs/2026-01-02__00-00-00/share"] {
+        assert_eq!(get(&open, url).0, 403, "{url}");
+    }
+    for url in
+        ["/api/jobs/2026-01-02__00-00-00/share/tunnel", "/api/jobs/2026-01-02__00-00-00/share/orca", "/api/share/tools/cloudflared/install"]
+    {
+        let r = handle(&open, &Req { method: "POST", url, origin: None, host: Some("10.0.0.5:8080"), body: b"" });
+        assert_eq!(r.status, 403, "{url}");
+    }
+    let r =
+        handle(&open, &Req { method: "DELETE", url: "/api/share/links/tunnel/x", origin: None, host: Some("10.0.0.5:8080"), body: b"" });
+    assert_eq!(r.status, 403);
+    let app = fixture();
+    let revoke = |url: &str| handle(&app, &Req { method: "DELETE", url, origin: None, host: Some("127.0.0.1:8080"), body: b"" }).status;
+    assert_eq!(revoke("/api/share/links/tunnel/2026-01-02__00-00-00"), 404, "no link is open for it");
+    assert_eq!(revoke("/api/share/links/orca/..%2F.."), 404);
+    assert_eq!(revoke("/api/share/links/ftp/x"), 404);
+    let (status, state) = get(&app, "/api/jobs/2026-01-02__00-00-00/share");
+    assert_eq!((status, state["ready"].as_bool(), state["tunnel"].is_null()), (200, Some(true), true));
+    assert_eq!(get(&app, "/api/jobs/nope/share").0, 404);
+}

@@ -44,6 +44,9 @@ function describe(pathname: string): Where {
     if (seg[2] === "trials" && seg[3]) {
       return { key: pathname, label: seg[3], icon: Icon.File, crumbs: [{ label: "Jobs", to: "/" }, { label: job, to: jobPath(job) }, { label: seg[3] }] };
     }
+    if (seg[2] === "share") {
+      return { key: pathname, label: `Share ${job}`, icon: Icon.Share, crumbs: [{ label: "Jobs", to: "/" }, { label: job, to: jobPath(job) }, { label: "Share" }] };
+    }
     return { key: pathname, label: job, icon: Icon.Folder, crumbs: [{ label: "Jobs", to: "/" }, { label: job }] };
   }
   if (seg[0] === "task-definitions") {
@@ -52,6 +55,7 @@ function describe(pathname: string): Where {
       : { key: pathname, label: "Tasks", icon: Icon.List, crumbs: [{ label: "Tasks" }] };
   }
   if (seg[0] === "compare") return { key: pathname, label: "Compare", icon: Icon.Columns, crumbs: [{ label: "Compare" }] };
+  if (seg[0] === "shared") return { key: pathname, label: "Shared links", icon: Icon.Share, crumbs: [{ label: "Shared links" }] };
   if (seg[0] === "run") return { key: pathname, label: "New run", icon: Icon.Play, crumbs: [{ label: "New run" }] };
   if (!seg.length) return { key: "/", label: "Jobs", icon: Icon.List, crumbs: [{ label: "Jobs" }] };
   return { key: pathname, label: seg[seg.length - 1], icon: Icon.File, crumbs: [{ label: pathname }] };
@@ -322,6 +326,9 @@ export function DesktopChrome({
             </ActivityButton>
             <ActivityButton label={`New run (${kbd("N")})`} active={!empty && loc.pathname === "/run"} kind="page" onClick={() => navigate("/run")}>
               <Icon.Play size={22} />
+            </ActivityButton>
+            <ActivityButton label="Shared links" active={!empty && loc.pathname === "/shared"} kind="page" onClick={() => navigate("/shared")}>
+              <Icon.Share size={22} />
             </ActivityButton>
           </>
         )}

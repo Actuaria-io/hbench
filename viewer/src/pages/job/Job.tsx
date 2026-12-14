@@ -13,7 +13,7 @@ import { Charts } from "./Charts";
 import { ConfigTab } from "./ConfigTab";
 import { StatsStrip } from "./Stats";
 import { TasksTab, TrialsTab } from "./Lists";
-import { trialHref } from "./util";
+import { shareHref, trialHref } from "./util";
 import "./job.css";
 
 const TABS = [
@@ -56,6 +56,7 @@ export default function Job() {
     () => [
       ...TABS.map((t) => ({ id: `job-tab:${t.id}`, label: `Show ${t.label.toLowerCase()}`, group: "This job", run: () => setTab(t.id) })),
       { id: "job:analyze", label: "Analyze trials…", group: "This job", run: () => setAnalyze(true) },
+      ...(live ? [] : [{ id: "job:share", label: "Share report…", group: "This job", run: () => navigate(shareHref(job)) }]),
       ...(live ? [{ id: "job:stop", label: "Stop this run…", group: "This job", run: () => setStopAsk(true) }] : []),
       ...(chart.data ?? []).map((t) => ({ id: `job-trial:${t.name}`, label: t.name, group: "Trials in this job", hint: fmt.score(t.reward), run: () => navigate(trialHref(job, t.name)) })),
     ],
@@ -113,6 +114,11 @@ export default function Job() {
             <button className="btn" onClick={() => setAnalyze(true)}>
               <Icon.Sparkle size={14} /> Analyze
             </button>
+            {r && !live && (
+              <Link className="btn" to={shareHref(job)}>
+                <Icon.Share size={14} /> Share
+              </Link>
+            )}
             <Link className="btn" to={`/compare?job=${encodeURIComponent(job)}`}>
               <Icon.Columns size={14} /> Compare with…
             </Link>

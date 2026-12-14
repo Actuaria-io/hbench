@@ -21,6 +21,8 @@ import "./desktop/desktop.css";
 import { Shell, NotFound } from "./shell";
 import Home from "./pages/home/Home";
 import Job from "./pages/job/Job";
+import Share from "./pages/job/Share";
+import SharedLinks from "./pages/job/SharedLinks";
 import Trial from "./pages/trial/Trial";
 import Compare from "./pages/compare/Compare";
 import Run from "./pages/run/Run";
@@ -33,7 +35,9 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Home /> },
       { path: "jobs/:jobName", element: <Job /> },
+      { path: "jobs/:jobName/share", element: <Share /> },
       { path: "jobs/:jobName/trials/:trialName", element: <Trial /> },
+      { path: "shared", element: <SharedLinks /> },
       { path: "compare", element: <Compare /> },
       { path: "run", element: <Run /> },
       { path: "task-definitions", element: <TaskDefinitions /> },
