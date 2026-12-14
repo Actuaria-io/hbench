@@ -125,6 +125,11 @@ export const Star = (p: P) => (
     <path d="M8 2.25l1.75 3.6 3.95.55-2.85 2.8.68 3.95L8 11.28l-3.53 1.87.68-3.95L2.3 6.4l3.95-.55z" strokeLinejoin="round" />
   </I>
 );
+export const Share = (p: P) => (
+  <I {...p}>
+    <path d="M8 10V2.5M5 5.5l3-3 3 3M3.5 8.5v5h9v-5" />
+  </I>
+);
 export const Download = (p: P) => (
   <I {...p}>
     <path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" />

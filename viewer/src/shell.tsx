@@ -92,6 +92,7 @@ export function Shell() {
         { to: "/", label: "Jobs", end: true },
         { to: "/compare", label: "Compare" },
         { to: "/run", label: "New run" },
+        { to: "/shared", label: "Shared" },
       ];
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
@@ -195,6 +196,7 @@ function Palette({ open, onClose, tasksMode, pageCmds, toggleMode }: { open: boo
           { id: "p:jobs", label: "Jobs", group: "Pages", run: go("/") },
           { id: "p:compare", label: "Compare jobs", group: "Pages", run: go("/compare") },
           { id: "p:run", label: "Start a new run", group: "Pages", run: go("/run") },
+          { id: "p:shared", label: "Shared links", group: "Pages", run: go("/shared") },
         ];
     base.push({ id: "a:theme", label: "Toggle light / dark", group: "Actions", run: toggleMode });
     const page = Object.values(pageCmds).flat();

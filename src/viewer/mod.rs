@@ -8,6 +8,8 @@ mod http;
 mod jobs;
 mod jobs_write;
 mod model;
+mod report;
+mod share;
 mod summaries;
 mod tasks;
 #[cfg(test)]
@@ -64,6 +66,8 @@ pub struct App {
     catalog_cache: Mutex<Option<catalog::Listed>>,
     /// The catalog details of each dataset opened this session, by manifest digest.
     catalog_details: Mutex<HashMap<String, serde_json::Value>>,
+    /// The public links open now, by job.
+    shares: share::Shares,
 }
 
 impl App {
@@ -75,6 +79,7 @@ impl App {
             runs: Mutex::new(HashMap::new()),
             catalog_cache: Mutex::new(None),
             catalog_details: Mutex::new(HashMap::new()),
+            shares: share::Shares::default(),
         }
     }
 }
