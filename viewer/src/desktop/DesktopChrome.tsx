@@ -9,6 +9,7 @@ import type { AppConfig, JobSummary, Page, TaskDefinitionSummary, TrialSummary }
 import { useToast } from "../ui/overlay";
 import { APP_NAME, desktopInfo, isMac, native, onCommand } from "./bridge";
 import { UpdatePrompt, UpdateStatus, useUpdate } from "./Update";
+import { REPO_URL, StarPrompt, starred } from "./Star";
 import { InstallDialog } from "./Install";
 import { RunLinkListener } from "./RunLink";
 import { AccountButton } from "./Account";
@@ -467,6 +468,8 @@ export function DesktopChrome({
         </button>
       </footer>
       <UpdatePrompt u={update} nRunning={nRunning} />
+      {/* One card at a time in that corner: the update prompt comes first. */}
+      {!(update.prompt && update.state !== "none") && <StarPrompt />}
       <InstallDialog />
       <RunLinkListener />
     </div>
@@ -497,6 +500,10 @@ function Welcome({ tasksMode, openPalette }: { tasksMode: boolean; openPalette: 
             <kbd>{it.keys}</kbd>
           </button>
         ))}
+        <a className="dk-welcome__item dk-welcome__item--star" href={REPO_URL} target="_blank" rel="noreferrer" onClick={starred}>
+          <span>Star hbench on GitHub</span>
+          <Icon.Star size={13} />
+        </a>
       </div>
     </div>
   );
