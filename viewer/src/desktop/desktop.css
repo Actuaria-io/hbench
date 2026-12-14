@@ -822,22 +822,24 @@ button.dk-status__item:focus-visible {
   color: var(--color-faint);
   font: 400 var(--text-xs) / 1 var(--font-mono);
 }
-/* The way out to GitHub: always the last row, set apart from the app's own actions. */
+/* The way out to GitHub: always the last row, in the star card's frame so it reads as the same ask. */
 .dk-welcome__item--star {
-  position: relative;
-  margin-top: calc(var(--space-sm) + 1px);
+  height: 36px;
+  margin-top: var(--space-sm);
+  border: 1px solid var(--color-rule-2);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  color: var(--color-ink-2);
+  transition:
+    background-color 80ms linear,
+    border-color 80ms linear,
+    color 80ms linear;
 }
-.dk-welcome__item--star::before {
-  content: "";
-  position: absolute;
-  inset: calc(var(--space-sm) / -2 - 1px) var(--space-sm) auto;
-  border-top: 1px solid var(--color-rule);
+.dk-welcome__item--star:hover {
+  border-color: var(--color-warn);
+  background: var(--color-raised);
 }
 .dk-welcome__item--star svg {
-  color: var(--color-faint);
-  transition: color 80ms linear;
-}
-.dk-welcome__item--star:hover svg {
   color: var(--color-warn);
 }
 @keyframes dk-welcome-in {
