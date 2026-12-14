@@ -96,6 +96,15 @@ export interface Resource<T> {
 // A tiny in-memory cache so back/forward navigation renders instantly; no eviction (a session views few URLs).
 const cache = new Map<string, unknown>();
 
+/** Loads `path` into the cache ahead of the page that reads it. A failure is left for that page to meet. */
+export function prefetch(path: string) {
+  if (cache.has(path)) return;
+  request(path)
+    .then((r) => r.json())
+    .then((d) => void (cache.has(path) || cache.set(path, d)))
+    .catch(() => {});
+}
+
 /**
  * GET `path` (null = skip). Keeps the previous data while refetching, so tables don't flash on filter changes.
  * `poll` re-fetches every N ms while the tab is visible (live jobs).

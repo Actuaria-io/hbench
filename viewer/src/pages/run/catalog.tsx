@@ -7,13 +7,14 @@ import * as Icon from "../../ui/icons";
 import { Empty, ErrorBox, SearchField } from "../../ui/kit";
 import { enc, useApi, type Resource } from "../../lib/api";
 import type { Catalog, CatalogDataset, CatalogDomain } from "../../lib/types";
+import { CATALOG } from "./data";
 import type { Source } from "./form";
 import { useDetails, type DetailState } from "./details";
 
 /** The pseudo-domain of tasks the registry's catalog doesn't list: a folder, a git task, a dataset by name. */
 export const CUSTOM = "custom";
 
-export const useCatalog = () => useApi<Catalog>("/api/run/catalog");
+export const useCatalog = () => useApi<Catalog>(CATALOG);
 export const domainHref = (id: string) => `/run?domain=${enc(id)}`;
 
 type Glyph = (p: { size?: number }) => ReactNode;
