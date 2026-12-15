@@ -1,5 +1,6 @@
 //! A job's report as one HTML page that stands alone: no scripts, no outside files. It is what the share page
-//! sends out, so it holds results only: no trajectories, logs, files, env values or local paths.
+//! sends out: results and each trial's trajectory. Logs, files and env values stay out, and known secrets are
+//! scrubbed from the page.
 
 use super::*;
 use serde_json::Value;
@@ -155,6 +156,102 @@ fn setup(cfg: &Value) -> Vec<(&'static str, String)> {
     rows
 }
 
+/// Longest text of one message, argument or tool result the report keeps.
+const MAX_TEXT: usize = 8000;
+
+fn clip(s: &str) -> String {
+    if s.len() <= MAX_TEXT {
+        return esc(s);
+    }
+    let mut end = MAX_TEXT;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… {} more characters", esc(&s[..end]), s.len() - end)
+}
+
+/// A message or tool result as text: a string as is, content parts joined, anything else as JSON.
+fn text_of(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|p| match p["type"].as_str() {
+                Some("text") => p["text"].as_str().unwrap_or_default().to_string(),
+                Some("image") | Some("image_url") => "[image]".into(),
+                _ => p.as_str().map_or_else(|| p.to_string(), String::from),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        v => serde_json::to_string_pretty(v).unwrap_or_default(),
+    }
+}
+
+/// A trajectory and, in a multi-step trial, the step it is of.
+type StepTrajectory = (Option<String>, Value);
+
+/// A trial's trajectories: its own, or one per step of a multi-step trial.
+fn trial_trajectories(trial_dir: &std::path::Path) -> Vec<StepTrajectory> {
+    if let Some(t) = super::jobs::trajectory_of(trial_dir, &trial_dir.join("agent")) {
+        return vec![(None, t)];
+    }
+    let mut steps: Vec<_> = std::fs::read_dir(trial_dir.join("steps")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    steps.sort();
+    steps.into_iter().filter_map(|d| Some((Some(name_of(&d)), super::jobs::trajectory_of(&d, &d.join("agent"))?))).collect()
+}
+
+/// An ATIF trajectory's steps: who spoke, what was said, the tools called and what they returned.
+fn trajectory(out: &mut String, t: &Value) {
+    for step in t["steps"].as_array().into_iter().flatten() {
+        let source = step["source"].as_str().unwrap_or("step");
+        let _ = write!(
+            out,
+            "<div class=\"step step--{}\"><div class=\"step__head\"><span class=\"step__src\">{}</span><span>#{}</span>",
+            esc(source),
+            esc(source),
+            step["step_id"]
+        );
+        if let Some(d) = parse_dt(&step["timestamp"]) {
+            let _ = write!(out, "<span>{}</span>", d.format("%H:%M:%S"));
+        }
+        out.push_str("</div>");
+        if let Some(r) = step["reasoning_content"].as_str().filter(|r| !r.trim().is_empty()) {
+            let _ = write!(out, "<details><summary>reasoning</summary><div class=\"text faint\">{}</div></details>", clip(r));
+        }
+        let message = text_of(&step["message"]);
+        if !message.trim().is_empty() {
+            let _ = write!(out, "<div class=\"text\">{}</div>", clip(&message));
+        }
+        let results: Vec<&Value> = step["observation"]["results"].as_array().into_iter().flatten().collect();
+        let mut shown = vec![false; results.len()];
+        for call in step["tool_calls"].as_array().into_iter().flatten() {
+            let args = match &call["arguments"] {
+                Value::String(s) => s.clone(),
+                v => serde_json::to_string_pretty(v).unwrap_or_default(),
+            };
+            let _ = write!(
+                out,
+                "<div class=\"call\"><span class=\"call__name\">{}</span><pre>{}</pre>",
+                esc(call["function_name"].as_str().unwrap_or("tool")),
+                clip(&args)
+            );
+            let id = call["tool_call_id"].as_str();
+            for (i, r) in results.iter().enumerate() {
+                if !shown[i] && id.is_some() && r["source_call_id"].as_str() == id {
+                    shown[i] = true;
+                    let _ = write!(out, "<details><summary>result</summary><pre>{}</pre></details>", clip(&text_of(&r["content"])));
+                }
+            }
+            out.push_str("</div>");
+        }
+        for r in results.iter().zip(&shown).filter(|(_, s)| !**s).map(|(r, _)| r) {
+            let _ = write!(out, "<details><summary>observation</summary><pre>{}</pre></details>", clip(&text_of(&r["content"])));
+        }
+        out.push_str("</div>");
+    }
+}
+
 /// An eval's key, its metrics in order (`pass@k` last) and the eval itself.
 type EvalRow<'a> = (&'a String, Vec<(String, &'a Value)>, &'a Value);
 
@@ -195,6 +292,19 @@ dd{margin:0;overflow-wrap:anywhere}
 details{margin-top:12px}
 summary{cursor:pointer;color:var(--muted);margin-bottom:10px}
 footer{margin-top:40px;color:var(--faint);font-size:12px}
+.traj{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:8px}
+.traj>summary{margin:0;color:var(--ink);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.traj[open]>summary{margin-bottom:10px}
+.step{border-top:1px solid var(--line);padding:10px 0}
+.step__head{display:flex;gap:10px;align-items:baseline;color:var(--muted);font-size:12px;margin-bottom:4px}
+.step__src{font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:11px}
+.step--agent .step__src{color:var(--accent)}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+pre{margin:4px 0;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:420px;overflow-y:auto}
+.call{margin-top:6px}
+.call__name{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:600}
+.step details{margin-top:4px}
+.step summary{margin-bottom:4px;font-size:12px}
 "#;
 
 impl App {
@@ -413,13 +523,49 @@ impl App {
             h.push_str("</table></div>");
         }
 
+        let trajectories: Vec<(&Value, Vec<StepTrajectory>)> = trials
+            .iter()
+            .filter_map(|t| {
+                let name = t["name"].as_str()?;
+                let found = trial_trajectories(&dir.join(name));
+                (!found.is_empty()).then_some((t, found))
+            })
+            .collect();
+        if !trajectories.is_empty() {
+            let _ = write!(h, "<h2>Trajectories <span class=\"faint\">{}</span></h2>", trajectories.len());
+            for (t, found) in &trajectories {
+                let steps: usize = found.iter().map(|(_, tr)| tr["steps"].as_array().map_or(0, Vec::len)).sum();
+                let reward = match t["reward"].as_f64() {
+                    Some(r) => format!("<span>reward {r:.3}</span>"),
+                    None => String::new(),
+                };
+                let error = match t["error_type"].as_str().filter(|e| !e.is_empty()) {
+                    Some(e) => format!("<span class=\"chip chip--bad\">{}</span>", esc(e)),
+                    None => String::new(),
+                };
+                let _ = write!(
+                    h,
+                    "<details class=\"traj\"><summary><span class=\"mono\">{}</span><span class=\"faint\">{}</span>{reward}{error}<span class=\"faint\">{steps} steps</span></summary>",
+                    esc(t["name"].as_str().unwrap_or(DASH)),
+                    esc(t["task_name"].as_str().unwrap_or("")),
+                );
+                for (step_name, tr) in found {
+                    if let Some(n) = step_name {
+                        let _ = write!(h, "<p class=\"kicker\">step {}</p>", esc(n));
+                    }
+                    trajectory(&mut h, tr);
+                }
+                h.push_str("</details>");
+            }
+        }
+
         let _ = write!(
             h,
-            "<footer>Made {} UTC with hbench {}. Results only: trajectories, logs and files stay on the machine that ran the job.</footer></main></body></html>",
+            "<footer>Made {} UTC with hbench {}. Logs and files stay on the machine that ran the job.</footer></main></body></html>",
             chrono::Utc::now().format("%b %-d %Y, %H:%M"),
             crate::build_info::VERSION
         );
-        Ok(h)
+        Ok(crate::redact::text(&h))
     }
 }
 

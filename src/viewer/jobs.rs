@@ -281,23 +281,10 @@ impl App {
                 let dir = self.existing_trial(job, trial)?;
                 let agent = Self::step_root(&dir, step)?.join("agent");
                 let p = agent.join("trajectory.json");
-                if !p.exists() {
-                    // hbench extra: older claude-code runs only kept the native session; convert it like `hbench traces`.
-                    if let Some(t) = crate::atif::claude_code_trajectory(&agent) {
-                        return ok_json(t);
-                    }
-                    // Older deepseek-harness runs that timed out have only the output stream.
-                    let model = trial_config(&dir).and_then(|c| c.agent.model_name);
-                    let model = model.as_deref().map(|m| m.rsplit('/').next().unwrap_or(m));
-                    let version = trial_result(&dir).and_then(|r| r["agent_info"]["version"].as_str().map(String::from));
-                    let t = crate::agents::installed::deepseek_harness::stream_trajectory_of(
-                        &agent,
-                        version.as_deref().unwrap_or("unknown"),
-                        model,
-                    );
-                    return ok_json(t.map_or(Value::Null, |t| serde_json::to_value(t).unwrap_or_default()));
+                if p.exists() {
+                    return ok_json(read_json(&p).ok_or_else(|| err(500, "Failed to parse trajectory.json"))?);
                 }
-                ok_json(read_json(&p).ok_or_else(|| err(500, "Failed to parse trajectory.json"))?)
+                ok_json(trajectory_of(&dir, &agent).unwrap_or(Value::Null))
             }
             ["jobs", job, "trials", trial, "interaction"] => {
                 let dir = self.existing_trial(job, trial)?;
@@ -628,4 +615,22 @@ fn run_credentials(agents: &[&str]) -> Value {
     set.sort_unstable();
     set.dedup();
     json!({"agents": fixed, "providers": providers, "set": set})
+}
+
+/// A trial's trajectory in ATIF: `agent/trajectory.json`, or one converted from what older runs kept.
+pub(super) fn trajectory_of(trial_dir: &Path, agent: &Path) -> Option<Value> {
+    let p = agent.join("trajectory.json");
+    if p.exists() {
+        return read_json(&p);
+    }
+    // hbench extra: older claude-code runs only kept the native session; convert it like `hbench traces`.
+    if let Some(t) = crate::atif::claude_code_trajectory(agent) {
+        return Some(t);
+    }
+    // Older deepseek-harness runs that timed out have only the output stream.
+    let model = trial_config(trial_dir).and_then(|c| c.agent.model_name);
+    let model = model.as_deref().map(|m| m.rsplit('/').next().unwrap_or(m));
+    let version = trial_result(trial_dir).and_then(|r| r["agent_info"]["version"].as_str().map(String::from));
+    let t = crate::agents::installed::deepseek_harness::stream_trajectory_of(agent, version.as_deref().unwrap_or("unknown"), model)?;
+    serde_json::to_value(t).ok()
 }

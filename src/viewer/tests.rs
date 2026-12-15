@@ -340,8 +340,16 @@ fn a_stopped_job_is_not_running() {
 }
 
 #[test]
-fn report_is_one_page_of_results_and_nothing_else() {
+fn report_is_one_page_of_results_and_trajectories() {
     let app = fixture();
+    write(
+        &app.folder.join("2026-01-02__00-00-00/a__1/agent/trajectory.json"),
+        r#"{"schema_version":"ATIF-v1.4","agent":{"name":"claude-code","version":"1"},"steps":[
+            {"step_id":1,"source":"user","message":"Fix <b>the</b> bug"},
+            {"step_id":2,"source":"agent","message":"Looking","reasoning_content":"think first",
+             "tool_calls":[{"tool_call_id":"c1","function_name":"Bash","arguments":{"command":"ls -la"}}],
+             "observation":{"results":[{"source_call_id":"c1","content":"total 0"}]}}]}"#,
+    );
     let r = handle(
         &app,
         &Req { method: "GET", url: "/api/jobs/2026-01-02__00-00-00/report.html", origin: None, host: Some("127.0.0.1:8080"), body: b"" },
@@ -349,11 +357,25 @@ fn report_is_one_page_of_results_and_nothing_else() {
     let page = String::from_utf8(r.body).unwrap();
     assert_eq!((r.status, r.ctype.as_str()), (200, "text/html; charset=utf-8"));
     assert!(r.headers.iter().any(|(k, v)| *k == "Content-Security-Policy" && v.starts_with("default-src 'none'")));
-    for shown in ["2026-01-02__00-00-00", "a__1", "b__1", "AgentTimeoutError", "claude-code", "ds@2", "0.750"] {
+    for shown in [
+        "2026-01-02__00-00-00",
+        "a__1",
+        "b__1",
+        "AgentTimeoutError",
+        "claude-code",
+        "ds@2",
+        "0.750",
+        "Trajectories",
+        "Fix &lt;b&gt;the&lt;/b&gt; bug",
+        "think first",
+        "Bash",
+        "ls -la",
+        "total 0",
+    ] {
         assert!(page.contains(shown), "{shown} is in the report");
     }
     // Nothing of this machine, and nothing a browser would fetch or run.
-    for kept in [app.folder.to_string_lossy().as_ref(), "x.txt", "<script", "http://", "https://", "src="] {
+    for kept in [app.folder.to_string_lossy().as_ref(), "x.txt", "<script", "<b>", "src=", "href=", "url("] {
         assert!(!page.contains(kept), "{kept} is not in the report");
     }
     assert_eq!(get(&app, "/api/jobs/nope/report.html").0, 404);
