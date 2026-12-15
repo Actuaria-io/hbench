@@ -23,6 +23,8 @@ export interface AppConfig {
   folder: string;
   mode: "jobs" | "tasks";
   environments: string[];
+  /** Set when this is a public link to one job: the app is read-only and shows only that job. */
+  shared_job?: string;
 }
 
 /** `{metric_name: value}` maps; one per metric in an eval. */
