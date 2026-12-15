@@ -5,7 +5,7 @@ import { useApi, p } from "../../lib/api";
 import { useKey, useUrlState } from "../../lib/state";
 import * as fmt from "../../lib/fmt";
 import type { FileInfo, TrialNavigation, TrialResult } from "../../lib/types";
-import { useCommands, useTitle, type Command } from "../../shell";
+import { useAppConfig, useCommands, useTitle, type Command } from "../../shell";
 import { ErrorBox, PageHead, SkeletonRows, Status, Tabs, type TabDef } from "../../ui/kit";
 import * as Icon from "../../ui/icons";
 import { Summary } from "./Summary";
@@ -20,6 +20,7 @@ export default function Trial() {
   const navigate = useNavigate();
   const url = useUrlState();
   const stepParam = url.get("step");
+  const shared = !!useAppConfig()?.shared_job;
 
   const navR = useApi<TrialNavigation>(api({ job: jobName, trial: trialName }, "navigation"));
   const pending = navR.data ? !navR.data.finished : true;
@@ -124,10 +125,7 @@ export default function Trial() {
   return (
     <div className="page trial">
       <PageHead
-        crumbs={[
-          { to: "/", label: "Jobs" },
-          { to: jobUrl, label: jobName },
-        ]}
+        crumbs={[...(shared ? [] : [{ to: "/", label: "Jobs" }]), { to: jobUrl, label: jobName }]}
         title={
           <span className="trial__title">
             <span className="trunc">{trialName}</span> {outcome}

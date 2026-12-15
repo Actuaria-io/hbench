@@ -68,7 +68,7 @@ export default function Share() {
         <div className="share">
           <div className="share__options">
             <p className="muted share__lead">
-              The report holds scores, tasks, trials, tokens, cost and each trial's trajectory: messages, tool calls and their results. Logs and files are not in it, and known keys are scrubbed.
+              A public link shows this job in hbench's web view, read-only. The Orca and Claude Code artifacts send the report on the right: scores, tasks, trials, tokens, cost and each trial's trajectory, with no logs or files. Known keys are scrubbed from both.
             </p>
             <PublicLink job={job} state={state} tools={tools} onState={setAnswered} onTools={setInstalled} />
             <OrcaArtifact job={job} state={state} tools={tools} onState={setAnswered} onRecheck={recheck} />
@@ -156,7 +156,7 @@ function PublicLink({ job, state, tools, onState, onTools }: Shared & { onTools:
         <>
           <LinkRow url={state.tunnel.url} />
           <p className="muted">
-            Anyone with this link can open the report, with no sign-in. It serves that one page and works while this app stays open; a new link is made each time.
+            Anyone with this link can open this job in hbench's web view, with no sign-in. It shows this job only and changes nothing, and works while this app stays open; a new link is made each time.
           </p>
           {state.tunnel.checked === false && <p className="muted">The link couldn't be checked from this machine. If it doesn't open yet, give it a minute: a new link takes a while to start working.</p>}
           <div className="share-option__actions">
@@ -167,7 +167,7 @@ function PublicLink({ job, state, tools, onState, onTools }: Shared & { onTools:
         </>
       ) : tool.path ? (
         <>
-          <p className="muted">A temporary link on trycloudflare.com that anyone can open, with no account. It serves the report page only, never this app, and stops when you stop it or close the app.</p>
+          <p className="muted">A temporary link on trycloudflare.com that anyone can open, with no account. It shows this job as hbench view does, trials, trajectories, logs and files included, read-only and with no other job, and stops when you stop it or close the app.</p>
           <div className="share-option__actions">
             <button className="btn btn--primary" disabled={!!busy} onClick={() => run("start", "Couldn't create the link", async () => onState(await send<ShareState>("POST", path)))}>
               <Busy on={busy === "start"}>{busy === "start" ? "Creating link…" : "Create public link"}</Busy>

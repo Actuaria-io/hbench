@@ -7,6 +7,7 @@ import type { AgentLogs, Interaction, Obj, Recording, RunOptions, VerifierOutput
 import { CodeView, JsonTree, Markdown } from "../../ui/content";
 import { Empty, ErrorBox, Reward, SkeletonRows, Status } from "../../ui/kit";
 import { useToast } from "../../ui/overlay";
+import { useAppConfig } from "../../shell";
 import * as Icon from "../../ui/icons";
 import { Long } from "./TrajectoryTab";
 import { api, fileUrl, textOf, type TrialRef } from "./util";
@@ -301,18 +302,22 @@ export function AnalysisTab({ t }: { t: TrialRef }) {
   const res = useApi<AgentLogs>(api(t, "agent-logs"));
   const [summary, setSummary] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  // A public link is read-only: nothing to run.
+  const shared = !!useAppConfig()?.shared_job;
   if (res.error) return <ErrorBox error={res.error} onRetry={res.reload} />;
   if (!res.data) return <SkeletonRows />;
   const text = summary ?? res.data.summary;
   const a = res.data.analysis;
   return (
     <div className="analysis">
-      <div className="toolbar">
-        <span className="toolbar__spacer" />
-        <button className="btn btn--sm" onClick={() => setFormOpen(!formOpen)} aria-expanded={formOpen}>
-          <Icon.Sparkle size={13} /> {text || a ? "Analyze again" : "Analyze this trial"}
-        </button>
-      </div>
+      {!shared && (
+        <div className="toolbar">
+          <span className="toolbar__spacer" />
+          <button className="btn btn--sm" onClick={() => setFormOpen(!formOpen)} aria-expanded={formOpen}>
+            <Icon.Sparkle size={13} /> {text || a ? "Analyze again" : "Analyze this trial"}
+          </button>
+        </div>
+      )}
       {formOpen && (
         <AnalyzeForm
           t={t}

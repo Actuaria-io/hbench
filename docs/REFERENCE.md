@@ -559,9 +559,12 @@ and no outside files, holding scores, tasks, trials, tokens, cost and each trial
 their results, each text cut at 8000 characters), with no logs, files or env values; known secrets are scrubbed. There are three ways to share it, each needing a program on the machine; the page
 says which are missing:
 
-- **Public link**: `cloudflared tunnel --url` in front of a listener that serves the report page and nothing else,
-  on a port of its own. The viewer's port is never tunnelled, because a request through a tunnel arrives from
-  loopback and could start runs. The link is new each time and lives while the viewer runs. Cloudflare starts serving a new link
+- **Public link**: `cloudflared tunnel --url` in front of a listener of its own that serves the viewer's web app
+  showing that one job, as `hbench view` does (trials, trajectories, logs and files), read-only: GET only, the
+  jobs list holds only that job, every other job, run, compare and share route answers 404, and `/api/config`
+  carries `shared_job` so the app hides what a visitor can't use. The jobs folder in its answers becomes `.` and
+  the home folder `~`; known secrets are scrubbed. The viewer's port is never tunnelled, because a request through
+  a tunnel arrives from loopback and could start runs. The link is new each time and lives while the viewer runs. Cloudflare starts serving a new link
   some seconds, at times most of a minute, after cloudflared prints it, and a browser that opens it before then
   is told the name doesn't exist and remembers that for a minute; so the link is shown only once it opens. If cloudflared is
   missing, Install downloads its latest release into `~/.cache/hbench/bin`.

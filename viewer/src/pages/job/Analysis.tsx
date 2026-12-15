@@ -25,7 +25,7 @@ interface Result {
 
 const titleCase = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: number; onAnalyze: () => void }) {
+export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: number; onAnalyze?: () => void }) {
   const res = useApi<Obj>(p("jobs", job, "analysis") + (tick ? `?t=${tick}` : ""));
   if (res.error) return <ErrorBox error={res.error} onRetry={res.reload} />;
   if (!res.data) return <SkeletonRows />;
@@ -37,9 +37,11 @@ export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: numbe
       <Empty
         title="No analysis yet"
         action={
-          <button className="btn btn--primary" onClick={onAnalyze}>
-            <Icon.Sparkle size={14} /> Analyze trials
-          </button>
+          onAnalyze && (
+            <button className="btn btn--primary" onClick={onAnalyze}>
+              <Icon.Sparkle size={14} /> Analyze trials
+            </button>
+          )
         }
       >
         An agent reads each trial's trajectory and logs, then writes a summary and pass/fail checks.
@@ -56,9 +58,11 @@ export function AnalysisTab({ job, tick, onAnalyze }: { job: string; tick: numbe
         <>
           <p className="muted" style={{ fontSize: "var(--text-sm)" }}>
             {results.length} trials analyzed{cost ? ` · ${fmt.usd(cost)}` : ""}.{" "}
-            <button className="btn btn--sm btn--ghost" onClick={onAnalyze}>
-              <Icon.Refresh size={13} /> Run again
-            </button>
+            {onAnalyze && (
+              <button className="btn btn--sm btn--ghost" onClick={onAnalyze}>
+                <Icon.Refresh size={13} /> Run again
+              </button>
+            )}
           </p>
           {checkNames.length > 0 && (
             <div className="table-wrap">

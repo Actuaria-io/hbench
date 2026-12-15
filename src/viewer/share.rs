@@ -1,8 +1,9 @@
 //! Sharing a job's report (`report.rs`) outside this machine.
 //!
-//! - A public link: a listener that serves that one page and nothing else, with `cloudflared tunnel --url` in
-//!   front of it. The viewer's own port is never tunnelled: requests through a tunnel arrive from loopback, so
-//!   they could start runs. The link lives while this viewer runs, and is handed out once it opens.
+//! - A public link: the viewer's web app showing that one job, read-only, on a listener of its own with
+//!   `cloudflared tunnel --url` in front of it (`shared_view`). The viewer's own port is never tunnelled: requests
+//!   through a tunnel arrive from loopback, so they could start runs. The link lives while this viewer runs, and
+//!   is handed out once it opens.
 //! - An Orca artifact: `orca artifacts share <file>`, which keeps the page on the user's Orca account.
 //! - A Claude Code artifact. Claude Code publishes artifacts only from a session its user drives (not from
 //!   `claude -p`), so hbench writes the page to a file and gives the command that publishes it.
@@ -23,6 +24,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+/// Threads serving a public link: the web app fires a handful of requests at once.
+const SHARE_WORKERS: usize = 4;
 /// How long cloudflared may take to print its link.
 const TUNNEL_START: Duration = Duration::from_secs(40);
 /// After the link is printed, how long to wait for the tunnel's first connection, so the link opens when shown.
@@ -52,7 +55,7 @@ impl Drop for Tunnel {
         drop(self.child.stdin.take());
         let _ = self.child.kill();
         let _ = self.child.wait();
-        self.server.unblock();
+        unblock_all(&self.server);
     }
 }
 
@@ -240,42 +243,124 @@ fn tunnel_failure(last: &str) -> String {
     format!("cloudflared stopped before the link was ready{}", if said.is_empty() { ".".into() } else { format!(": {said}") })
 }
 
-/// Serves `page` at `/` on a loopback port of its own until the server is unblocked.
-fn serve_page(page: Vec<u8>) -> std::io::Result<(Arc<tiny_http::Server>, u16)> {
+/// What a public link serves: the viewer's web app, read-only and showing one job. Everything else 404s.
+fn shared_view(app: &App, job: &str, req: &Req) -> Resp {
+    let not_found = || Resp { status: 404, ctype: "text/plain; charset=utf-8".into(), body: b"Not Found".to_vec(), headers: vec![] };
+    let path = req.url.split('?').next().unwrap_or_default();
+    if !matches!(req.method, "GET" | "HEAD") {
+        return Resp { status: 405, ctype: "text/plain; charset=utf-8".into(), body: b"Read-only".to_vec(), headers: vec![] };
+    }
+    if path == "/" {
+        let to = format!("/jobs/{}", url_encode(job));
+        return Resp { status: 302, ctype: "text/plain; charset=utf-8".into(), body: vec![], headers: vec![("Location", to)] };
+    }
+    let Some(api) = path.strip_prefix("/api/") else { return handle(app, req) };
+    let segs: Vec<String> = api.split('/').map(|x| pct_decode(x, false)).collect();
+    let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
+    match segs.as_slice() {
+        ["health"] => handle(app, req),
+        // No local folder, and the web app hides what a visitor can't do.
+        ["config"] => Resp {
+            status: 200,
+            ctype: "application/json".into(),
+            body: serde_json::to_vec(&json!({"folder": "", "mode": "jobs", "environments": [], "shared_job": job})).unwrap(),
+            headers: vec![],
+        },
+        // The jobs list holds only this job.
+        ["jobs"] => {
+            let mut r = handle(app, req);
+            if let Ok(mut page) = serde_json::from_slice::<Value>(&r.body)
+                && let Some(items) = page["items"].as_array_mut()
+            {
+                items.retain(|j| j["name"] == job);
+                let n = items.len();
+                page["total"] = json!(n);
+                page["total_pages"] = json!(1);
+                r.body = serde_json::to_vec(&page).unwrap_or_default();
+            }
+            r
+        }
+        ["jobs", j, rest @ ..] if *j == job && rest.first() != Some(&"share") => handle(app, req),
+        _ => not_found(),
+    }
+}
+
+fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Local paths in a shared response: the jobs folder becomes `.`, the home folder `~`; known secrets are scrubbed.
+fn scrub_local(body: Vec<u8>, folder: &str, home: Option<&str>) -> Vec<u8> {
+    let Ok(text) = String::from_utf8(body) else { return vec![] };
+    let mut text = text.replace(folder, ".");
+    if let Some(h) = home.filter(|h| h.len() > 1) {
+        text = text.replace(h, "~");
+    }
+    crate::redact::text(&text).into_bytes()
+}
+
+/// Ends every thread serving `server`: each `unblock` wakes only one.
+fn unblock_all(server: &tiny_http::Server) {
+    for _ in 0..SHARE_WORKERS {
+        server.unblock();
+    }
+}
+
+/// Serves `shared_view` of `job` on a loopback port of its own until the server is unblocked. Its viewer is
+/// read-only (`App` not bound to loopback), so even a route let through can't start, stop or delete anything.
+fn serve_job(folder: PathBuf, job: String) -> std::io::Result<(Arc<tiny_http::Server>, u16)> {
     let server = tiny_http::Server::http(("127.0.0.1", 0)).map_err(std::io::Error::other)?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or_else(|| std::io::Error::other("no port"))?;
     let server = Arc::new(server);
-    let listener = server.clone();
-    std::thread::spawn(move || {
-        let header = |k: &str, v: &str| tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap();
-        for rq in listener.incoming_requests() {
-            let path = rq.url().split('?').next().unwrap_or_default();
-            let found = matches!(rq.method(), tiny_http::Method::Get | tiny_http::Method::Head) && matches!(path, "/" | "/index.html");
-            let mut resp = if found {
-                tiny_http::Response::from_data(page.clone()).with_header(header("Content-Type", "text/html; charset=utf-8"))
-            } else {
-                tiny_http::Response::from_data(b"Not Found".to_vec()).with_status_code(404)
-            };
-            // The page has no scripts and loads nothing; search engines are asked to stay away.
-            for (k, v) in [
-                ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"),
-                ("X-Robots-Tag", "noindex, nofollow"),
-                ("Referrer-Policy", "no-referrer"),
-                ("Cache-Control", "no-store"),
-                ("Connection", "close"),
-            ] {
-                resp.add_header(header(k, v));
+    let app = Arc::new(App::new(folder.clone(), Mode::Jobs, false));
+    let folder = Arc::new(folder.to_string_lossy().into_owned());
+    let home = Arc::new(std::env::var("HOME").ok());
+    let job = Arc::new(job);
+    for _ in 0..SHARE_WORKERS {
+        let (listener, app, folder, home, job) = (server.clone(), app.clone(), folder.clone(), home.clone(), job.clone());
+        std::thread::spawn(move || {
+            let header = |k: &str, v: &str| tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).ok();
+            for rq in listener.incoming_requests() {
+                let method = rq.method().as_str().to_uppercase();
+                let url = rq.url().to_string();
+                let r = shared_view(&app, &job, &Req { method: &method, url: &url, origin: None, host: None, body: &[] });
+                let text = ["application/json", "text/"].iter().any(|t| r.ctype.starts_with(t));
+                let body = if text { scrub_local(r.body, &folder, home.as_deref()) } else { r.body };
+                let mut resp = tiny_http::Response::from_data(body).with_status_code(r.status);
+                resp.add_header(header("Content-Type", &r.ctype).unwrap());
+                for (k, v) in &r.headers {
+                    if let Some(h) = header(k, v) {
+                        resp.add_header(h);
+                    }
+                }
+                // Search engines are asked to stay away; nothing is cached on the way.
+                for (k, v) in [
+                    ("X-Robots-Tag", "noindex, nofollow"),
+                    ("Referrer-Policy", "no-referrer"),
+                    ("Cache-Control", "no-store"),
+                    ("Connection", "close"),
+                ] {
+                    if let Some(h) = header(k, v) {
+                        resp.add_header(h);
+                    }
+                }
+                let _ = rq.respond(resp);
             }
-            let _ = rq.respond(resp);
-        }
-    });
+        });
+    }
     Ok((server, port))
 }
 
-fn start_tunnel(program: &Path, page: Vec<u8>) -> std::result::Result<Tunnel, Err> {
-    let (server, port) = serve_page(page).map_err(|e| err(500, format!("Couldn't open a port for the report: {e}")))?;
+fn start_tunnel(program: &Path, folder: PathBuf, job: &str) -> std::result::Result<Tunnel, Err> {
+    let (server, port) =
+        serve_job(folder, job.to_string()).map_err(|e| err(500, format!("Couldn't open a port for the shared view: {e}")))?;
     let mut child = spawn_cloudflared(program, port).map_err(|e| {
-        server.unblock();
+        unblock_all(&server);
         err(500, format!("Couldn't start {}: {e}", program.display()))
     })?;
     let stderr = child.stderr.take().expect("stderr is piped");
@@ -575,12 +660,13 @@ impl App {
     }
 
     fn tunnel_start(&self, job: &str) -> Res {
-        let page = self.report_html(job)?;
+        let dir = self.existing_job(job)?;
+        job_result(&dir).ok_or_else(|| err(409, format!("Job '{job}' has no results yet.")))?;
         if self.shares.tunnels.lock().unwrap().contains_key(job) {
             return self.share_state(job);
         }
         let program = find_program("cloudflared").ok_or_else(|| err(409, "cloudflared is not installed."))?;
-        let tunnel = start_tunnel(&program, page.into_bytes())?;
+        let tunnel = start_tunnel(&program, self.folder.clone(), job)?;
         // Two requests at once: the first link stays, this one is dropped (and its tunnel stopped).
         self.shares.tunnels.lock().unwrap().entry(job.to_string()).or_insert(tunnel);
         self.share_state(job)
@@ -718,22 +804,49 @@ mod tests {
     }
 
     #[test]
-    fn the_report_page_is_all_its_listener_serves() {
-        let (server, port) = serve_page(b"<p>report</p>".to_vec()).unwrap();
-        let get = |path: &str| {
+    fn a_public_link_serves_one_job_read_only() {
+        let root = std::env::temp_dir().join(format!("hbench-shared-view-{}", uuid::Uuid::new_v4()));
+        let write = |p: &str, s: &str| {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        };
+        let done = r#"{"id":"00000000-0000-0000-0000-000000000001","started_at":"2026-01-02T00:00:00Z","finished_at":"2026-01-02T00:01:00Z","n_total_trials":0,"stats":{}}"#;
+        for job in ["mine", "other"] {
+            write(&format!("{job}/config.json"), r#"{"job_name":"n"}"#);
+            write(&format!("{job}/result.json"), done);
+        }
+        write("secret.txt", "top secret");
+        let root = root.canonicalize().unwrap();
+        let (server, port) = serve_job(root.clone(), "mine".into()).unwrap();
+        let call = |method: &str, path: &str| {
             use std::io::{Read, Write};
             let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+            write!(s, "{method} {path} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             let mut out = String::new();
             s.read_to_string(&mut out).unwrap();
             out
         };
-        let page = get("/");
-        assert!(page.starts_with("HTTP/1.1 200") && page.ends_with("<p>report</p>"), "{page}");
-        assert!(page.contains("X-Robots-Tag: noindex"), "{page}");
-        for path in ["/api/jobs", "/api/run", "/assets/index.js", "/../secret.txt"] {
-            assert!(get(path).starts_with("HTTP/1.1 404"), "{path}");
+        let status = |method: &str, path: &str| call(method, path)[9..12].to_string();
+
+        let home = call("GET", "/");
+        assert!(home.starts_with("HTTP/1.1 302") && home.contains("Location: /jobs/mine"), "{home}");
+        let page = call("GET", "/jobs/mine");
+        assert!(page.starts_with("HTTP/1.1 200") && page.contains("X-Robots-Tag: noindex") && page.contains("<div id=\"root\">"), "{page}");
+        let config = call("GET", "/api/config");
+        assert!(config.contains(r#""shared_job":"mine""#) && config.contains(r#""folder":"""#), "{config}");
+        let jobs = call("GET", "/api/jobs");
+        assert!(jobs.contains(r#""name":"mine""#) && !jobs.contains("other"), "{jobs}");
+        let job = call("GET", "/api/jobs/mine");
+        assert!(job.starts_with("HTTP/1.1 200") && !job.contains(root.to_string_lossy().as_ref()), "{job}");
+        for path in ["/api/jobs/other", "/api/jobs/mine/share", "/api/share/links", "/api/run/options", "/api/compare", "/api/jobs/filters"]
+        {
+            assert_eq!(status("GET", path), "404", "{path}");
         }
-        server.unblock();
+        for (method, path) in [("POST", "/api/jobs/mine/stop"), ("POST", "/api/jobs/mine/summarize"), ("DELETE", "/api/jobs/mine")] {
+            assert_eq!(status(method, path), "405", "{method} {path}");
+        }
+        assert!(!call("GET", "/../secret.txt").contains("top secret"));
+        unblock_all(&server);
     }
 }
