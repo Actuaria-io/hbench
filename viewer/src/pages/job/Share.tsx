@@ -68,7 +68,7 @@ export default function Share() {
         <div className="share">
           <div className="share__options">
             <p className="muted share__lead">
-              The report holds results only: scores, tasks, trials, tokens and cost. Trajectories, logs, files, keys and paths on this machine are not in it.
+              The report holds scores, tasks, trials, tokens, cost and each trial's trajectory: messages, tool calls and their results. Logs and files are not in it, and known keys are scrubbed.
             </p>
             <PublicLink job={job} state={state} tools={tools} onState={setAnswered} onTools={setInstalled} />
             <OrcaArtifact job={job} state={state} tools={tools} onState={setAnswered} onRecheck={recheck} />

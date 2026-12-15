@@ -555,8 +555,8 @@ launched, and for any other run leaves `stop-requested` in the job dir, which ev
 
 A job that has ended has a Share button. It opens the job's share page (`/jobs/<job>/share`), which sends the
 job's report outside this machine. The report (`GET /api/jobs/<job>/report.html`) is one HTML page with no scripts
-and no outside files, holding results only: scores, tasks, trials, tokens and cost, with no trajectories, logs,
-files, env values or local paths. There are three ways to share it, each needing a program on the machine; the page
+and no outside files, holding scores, tasks, trials, tokens, cost and each trial's trajectory (messages, tool calls and
+their results, each text cut at 8000 characters), with no logs, files or env values; known secrets are scrubbed. There are three ways to share it, each needing a program on the machine; the page
 says which are missing:
 
 - **Public link**: `cloudflared tunnel --url` in front of a listener that serves the report page and nothing else,
