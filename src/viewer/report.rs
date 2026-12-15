@@ -198,17 +198,20 @@ fn trial_trajectories(trial_dir: &std::path::Path) -> Vec<StepTrajectory> {
     }
     let mut steps: Vec<_> = std::fs::read_dir(trial_dir.join("steps")).into_iter().flatten().flatten().map(|e| e.path()).collect();
     steps.sort();
-    steps
-        .into_iter()
-        .filter_map(|d| Some((Some(name_of(&d)), super::jobs::trajectory_of(&d, &d.join("agent"))?)))
-        .collect()
+    steps.into_iter().filter_map(|d| Some((Some(name_of(&d)), super::jobs::trajectory_of(&d, &d.join("agent"))?))).collect()
 }
 
 /// An ATIF trajectory's steps: who spoke, what was said, the tools called and what they returned.
 fn trajectory(out: &mut String, t: &Value) {
     for step in t["steps"].as_array().into_iter().flatten() {
         let source = step["source"].as_str().unwrap_or("step");
-        let _ = write!(out, "<div class=\"step step--{}\"><div class=\"step__head\"><span class=\"step__src\">{}</span><span>#{}</span>", esc(source), esc(source), step["step_id"]);
+        let _ = write!(
+            out,
+            "<div class=\"step step--{}\"><div class=\"step__head\"><span class=\"step__src\">{}</span><span>#{}</span>",
+            esc(source),
+            esc(source),
+            step["step_id"]
+        );
         if let Some(d) = parse_dt(&step["timestamp"]) {
             let _ = write!(out, "<span>{}</span>", d.format("%H:%M:%S"));
         }
@@ -227,7 +230,12 @@ fn trajectory(out: &mut String, t: &Value) {
                 Value::String(s) => s.clone(),
                 v => serde_json::to_string_pretty(v).unwrap_or_default(),
             };
-            let _ = write!(out, "<div class=\"call\"><span class=\"call__name\">{}</span><pre>{}</pre>", esc(call["function_name"].as_str().unwrap_or("tool")), clip(&args));
+            let _ = write!(
+                out,
+                "<div class=\"call\"><span class=\"call__name\">{}</span><pre>{}</pre>",
+                esc(call["function_name"].as_str().unwrap_or("tool")),
+                clip(&args)
+            );
             let id = call["tool_call_id"].as_str();
             for (i, r) in results.iter().enumerate() {
                 if !shown[i] && id.is_some() && r["source_call_id"].as_str() == id {

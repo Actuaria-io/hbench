@@ -358,8 +358,19 @@ fn report_is_one_page_of_results_and_trajectories() {
     assert_eq!((r.status, r.ctype.as_str()), (200, "text/html; charset=utf-8"));
     assert!(r.headers.iter().any(|(k, v)| *k == "Content-Security-Policy" && v.starts_with("default-src 'none'")));
     for shown in [
-        "2026-01-02__00-00-00", "a__1", "b__1", "AgentTimeoutError", "claude-code", "ds@2", "0.750",
-        "Trajectories", "Fix &lt;b&gt;the&lt;/b&gt; bug", "think first", "Bash", "ls -la", "total 0",
+        "2026-01-02__00-00-00",
+        "a__1",
+        "b__1",
+        "AgentTimeoutError",
+        "claude-code",
+        "ds@2",
+        "0.750",
+        "Trajectories",
+        "Fix &lt;b&gt;the&lt;/b&gt; bug",
+        "think first",
+        "Bash",
+        "ls -la",
+        "total 0",
     ] {
         assert!(page.contains(shown), "{shown} is in the report");
     }
