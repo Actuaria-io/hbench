@@ -74,6 +74,16 @@ pub struct AgentInfo {
     pub model_endpoint: Option<ModelEndpoint>,
 }
 
+impl AgentInfo {
+    /// Takes the version, and the name when the agent reports one, from the agent itself.
+    fn apply_agent(&mut self, a: &dyn agents::Agent) {
+        self.version = a.version().unwrap_or_else(|| "unknown".into());
+        if let Some(name) = a.reported_name() {
+            self.name = name;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VerifierResult {
     pub rewards: Option<Rewards>,
@@ -509,7 +519,7 @@ impl Trial {
                 a.collect_usage(&self.dir.join("agent"), c);
             }
             self.result.agent_result = ctx;
-            self.result.agent_info.version = a.version().unwrap_or_else(|| "unknown".into());
+            self.result.agent_info.apply_agent(&**a);
         }
         if self.task.has_steps() {
             cleanup_empty(&self.dir);
@@ -725,7 +735,7 @@ impl Trial {
         };
         self.result.agent_setup = Some(t.finish());
         let a = self.agent.as_ref().unwrap();
-        self.result.agent_info.version = a.version().unwrap_or_else(|| "unknown".into());
+        self.result.agent_info.apply_agent(&**a);
         self.log.line(&format!("agent {} setup done (version {})", a.name(), self.result.agent_info.version));
         r?;
         if self.cfg.install_only {
@@ -1655,6 +1665,45 @@ mod tests {
         let d = std::env::temp_dir().join(format!("hbench-test-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    struct FakeAgent(Option<String>);
+
+    #[async_trait::async_trait]
+    impl agents::Agent for FakeAgent {
+        fn name(&self) -> &str {
+            "fake"
+        }
+        fn version(&self) -> Option<String> {
+            Some("1.2".into())
+        }
+        fn reported_name(&self) -> Option<String> {
+            self.0.clone()
+        }
+        async fn setup(&mut self, _: &AgentCtx<'_>) -> Result<()> {
+            Ok(())
+        }
+        async fn run(&mut self, _: &str, _: &AgentCtx<'_>, _: &mut AgentContext, _: bool) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn info() -> AgentInfo {
+        AgentInfo { name: "acp".into(), version: "unknown".into(), model_info: None, model_endpoint: None }
+    }
+
+    #[test]
+    fn agent_info_takes_the_reported_name_and_version() {
+        let mut i = info();
+        i.apply_agent(&FakeAgent(Some("acp-source:atlias".into())));
+        assert_eq!((i.name.as_str(), i.version.as_str()), ("acp-source:atlias", "1.2"));
+    }
+
+    #[test]
+    fn agent_info_keeps_the_configured_name_without_a_reported_one() {
+        let mut i = info();
+        i.apply_agent(&FakeAgent(None));
+        assert_eq!((i.name.as_str(), i.version.as_str()), ("acp", "1.2"));
     }
 
     #[cfg(unix)]

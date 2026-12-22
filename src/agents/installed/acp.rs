@@ -1095,6 +1095,10 @@ impl Agent for Acp {
     fn version(&self) -> Option<String> {
         self.manifest.as_ref().map(|m| m.version.clone()).or_else(|| self.entry.as_ref().map(|e| e.version.clone()))
     }
+    fn reported_name(&self) -> Option<String> {
+        self.source.as_ref()?;
+        self.manifest.as_ref().map(|m| format!("acp-source:{}", m.id))
+    }
 
     async fn setup(&mut self, cx: &AgentCtx<'_>) -> Result<()> {
         if self.source.is_none() {
@@ -1448,6 +1452,27 @@ mod tests {
         assert_eq!(m["initial_session_models"]["currentModelId"], "gpt-5.3-codex/medium");
         assert_eq!(m["error"]["message"], "agent failed to start");
         assert_eq!(m["events_file"], "acp-events.jsonl");
+    }
+
+    #[test]
+    fn git_source_agents_report_acp_source_names() {
+        let manifest = |id: &str| {
+            let m = json!({"schema_version": 1, "id": id, "version": "1.0", "protocol": "acp", "runtime": {"kind": "python-uv", "python": "3.12", "entrypoint": ["x"]}});
+            SourceManifest::parse(m.to_string().as_bytes()).unwrap()
+        };
+        let src = json!({"repo_url": "https://github.com/acme/my-agent.git", "ref": "main"});
+        let mut a = agent(json!({"source": src}), None).unwrap();
+        assert_eq!(a.name(), "acp");
+        assert_eq!(a.reported_name(), None);
+        a.manifest = Some(manifest("my-agent"));
+        assert_eq!(a.reported_name().as_deref(), Some("acp-source:my-agent"));
+        a.manifest = Some(manifest("opencode"));
+        assert_eq!(a.reported_name().as_deref(), Some("acp-source:opencode"));
+
+        let mut r = agent(json!({"registry_spec": "acp:opencode@1.3.9"}), None).unwrap();
+        assert_eq!(r.reported_name(), None);
+        r.manifest = Some(manifest("opencode"));
+        assert_eq!(r.reported_name(), None);
     }
 
     #[test]
