@@ -95,6 +95,10 @@ impl AgentCtx<'_> {
 pub trait Agent: Send + Sync {
     fn name(&self) -> &str;
     fn version(&self) -> Option<String>;
+    /// Replaces the configured name in the trial result once known. None = keep the configured name.
+    fn reported_name(&self) -> Option<String> {
+        None
+    }
     fn setup_timeout_sec(&self) -> f64 {
         360.0
     }
