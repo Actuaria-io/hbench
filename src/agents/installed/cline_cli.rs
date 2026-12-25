@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const THINKING: &[&str] = &["none", "low", "medium", "high", "xhigh"];
+/// Keeps cline from updating itself in the background on its first run: the update takes the `cline` command away
+/// while it installs, and replaces the pinned version.
+const NO_AUTO_UPDATE: &str = "CLINE_NO_AUTO_UPDATE=1";
 const NVM_LOAD: &str = "export NVM_DIR=\"$HOME/.nvm\" && { [ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\" || true; } && ";
 
 pub struct ClineCli {
@@ -299,8 +302,13 @@ impl ClineCli {
             bail!("{expected} environment variable is required");
         };
         let cline_provider = if provider == "vercel" { "vercel-ai-gateway" } else { provider };
-        let env = BTreeMap::from([
+        // The provider's own base URL env (`OPENAI_BASE_URL`), else `BASE_URL`, as `API_KEY` stands in for the key.
+        let base_url = [format!("{}_BASE_URL", provider.to_uppercase().replace('-', "_")), "BASE_URL".into()]
+            .iter()
+            .find_map(|e| self.args.get_env(e));
+        let mut env = BTreeMap::from([
             ("PROVIDER".to_string(), provider.to_string()),
+            ("CLINE_NO_AUTO_UPDATE".into(), "1".into()),
             ("API_KEY".into(), api_key),
             ("MODELID".into(), model.to_string()),
             ("CLINE_WRITE_PROMPT_ARTIFACTS".into(), "1".into()),
@@ -310,6 +318,14 @@ impl ClineCli {
             "mkdir -p /logs/agent ~/.cline/data && echo {} > ~/.cline/data/globalState.json",
             quote(r#"{"welcomeViewCompleted": true, "isNewUser": false}"#)
         );
+        // cline takes a base URL only from its saved provider settings, not from a run's flags.
+        let auth = match base_url {
+            Some(u) => {
+                env.insert("BASE_URL".into(), u);
+                format!("cline auth -p {cline_provider} -k \"$API_KEY\" -m \"$MODELID\" -b \"$BASE_URL\" >/dev/null && ")
+            }
+            None => String::new(),
+        };
         if let Some(d) = skills_dir(&self.args) {
             setup += &format!(" && mkdir -p ~/.cline/skills && (cp -r {}/* ~/.cline/skills/ 2>/dev/null || true)", quote(&d));
         }
@@ -349,7 +365,7 @@ impl ClineCli {
         }
         let run = format!(
             "export NVM_DIR=\"$HOME/.nvm\"; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null 2>&1 || true; fi; \
-             set -o pipefail; cline {} -- {} < /dev/null 2>&1 | stdbuf -oL tee /logs/agent/cline.txt; status=${{PIPESTATUS[0]}}; \
+             set -o pipefail; {auth}cline {} -- {} < /dev/null 2>&1 | stdbuf -oL tee /logs/agent/cline.txt; status=${{PIPESTATUS[0]}}; \
              echo \"__CLINE_EXIT=${{status}}\" | tee -a /logs/agent/cline.txt; exit \"${{status}}\"",
             flags.join(" "),
             quote(raw)
@@ -515,7 +531,7 @@ impl Agent for ClineCli {
             .collect();
         self.exec_with_retries(
             cx,
-            &format!("set -e; {}", parts.join(" && ")),
+            &format!("set -e; export {NO_AUTO_UPDATE}; {}", parts.join(" && ")),
             "install-agent-runtime",
             false,
             &install_env,
@@ -524,7 +540,13 @@ impl Agent for ClineCli {
         .await?;
 
         if self.version.is_none() {
-            let r: ExecResult = cx.exec(". ~/.nvm/nvm.sh 2>/dev/null; cline --version || cline version", &BTreeMap::new(), None).await?;
+            let r: ExecResult = cx
+                .exec(
+                    &format!(". ~/.nvm/nvm.sh 2>/dev/null; {NO_AUTO_UPDATE} cline --version || {NO_AUTO_UPDATE} cline version"),
+                    &BTreeMap::new(),
+                    None,
+                )
+                .await?;
             if r.code == 0 && !r.stdout.is_empty() {
                 self.version = Some(r.stdout.trim().to_string());
             }
@@ -618,6 +640,18 @@ mod tests {
         }
         assert!(agent(json!({}), &[], Some("openrouter/m")).unwrap().run_commands("x").is_err());
         assert!(a.run_commands("   ").is_err());
+        assert!(!run.contains("cline auth") && !env.contains_key("BASE_URL"));
+        assert_eq!(env["CLINE_NO_AUTO_UPDATE"], "1");
+    }
+
+    #[test]
+    fn a_base_url_is_saved_before_the_run() {
+        let env = [("OPENAI_API_KEY", "k"), ("OPENAI_BASE_URL", "http://gpu:8000/v1")];
+        let (_, run, env) = agent(json!({}), &env, Some("openai:org/qwen3")).unwrap().run_commands("x").unwrap();
+        assert_eq!((env["BASE_URL"].as_str(), env["MODELID"].as_str()), ("http://gpu:8000/v1", "org/qwen3"));
+        assert!(run.contains("cline auth -p openai -k \"$API_KEY\" -m \"$MODELID\" -b \"$BASE_URL\" >/dev/null && cline -P openai "));
+        let generic = [("API_KEY", "k"), ("BASE_URL", "http://gw/v1")];
+        assert_eq!(agent(json!({}), &generic, Some("litellm:m")).unwrap().run_commands("x").unwrap().2["BASE_URL"], "http://gw/v1");
     }
 
     #[test]

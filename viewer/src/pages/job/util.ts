@@ -8,6 +8,7 @@ export function fv(v: string | null | undefined): string {
 
 export const jobHref = (job: string) => `/jobs/${encodeURIComponent(job)}`;
 export const trialHref = (job: string, trial: string) => `${jobHref(job)}/trials/${encodeURIComponent(trial)}`;
+export const shareHref = (job: string) => `${jobHref(job)}/share`;
 
 /** Total tokens of a row with uncached/cached/output parts; null when nothing is known. */
 export function tokenSum(...parts: (number | null | undefined)[]): number | null {

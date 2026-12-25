@@ -2,12 +2,15 @@
 // token in the OS keychain and sends this page only the state, where a sign-in under way started, and the context
 // the market's whoami named ("Personal", or a company's name; null until whoami answers), as
 // `window.__ACTUARIA_ACCOUNT__` with an `actuaria:account` event (desktop/src-tauri/src/account.rs). The page asks
-// with `/__actuaria/account?do=signin|google|create|cancel|signout|manage|dismiss` (Account.tsx). Kept free of the
+// with `/__actuaria/account?do=signin|google|github|create|cancel|signout|manage|dismiss` (Account.tsx). Kept free of the
 // bridge so account-view.check.ts runs in node.
 
 export type AccountState = "signed-out" | "signing-in" | "signed-in";
-/** Signing in and creating an account are one flow; this is only the page Keycloak opens on. */
-export type AccountIntent = "signin" | "google" | "create";
+/** Signing in and creating an account are one flow; this is only the page Keycloak opens on. The app's list is
+ * `Intent::ALL` (desktop/account/src/oidc.rs), and a test there keeps the two the same. */
+export const ACCOUNT_INTENTS = ["signin", "google", "github", "create"] as const;
+export type AccountIntent = (typeof ACCOUNT_INTENTS)[number];
+export const isIntent = (v: unknown): v is AccountIntent => (ACCOUNT_INTENTS as readonly unknown[]).includes(v);
 
 export interface AccountView {
   state: AccountState;
@@ -39,7 +42,7 @@ export function accept(v: unknown): AccountView {
   if (state !== "signed-out" && state !== "signing-in" && state !== "signed-in") return SIGNED_OUT;
   return {
     state,
-    intent: state !== "signing-in" ? null : intent === "google" || intent === "create" ? intent : "signin",
+    intent: state !== "signing-in" ? null : isIntent(intent) ? intent : "signin",
     context: state === "signed-out" ? null : clean(context, 100),
     error: state === "signing-in" ? null : clean(error, 300),
   };

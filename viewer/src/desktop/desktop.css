@@ -822,6 +822,26 @@ button.dk-status__item:focus-visible {
   color: var(--color-faint);
   font: 400 var(--text-xs) / 1 var(--font-mono);
 }
+/* The way out to GitHub: always the last row, in the star card's frame so it reads as the same ask. */
+.dk-welcome__item--star {
+  height: 36px;
+  margin-top: var(--space-sm);
+  border: 1px solid var(--color-rule-2);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  color: var(--color-ink-2);
+  transition:
+    background-color 80ms linear,
+    border-color 80ms linear,
+    color 80ms linear;
+}
+.dk-welcome__item--star:hover {
+  border-color: var(--color-warn);
+  background: var(--color-raised);
+}
+.dk-welcome__item--star svg {
+  color: var(--color-warn);
+}
 @keyframes dk-welcome-in {
   from {
     opacity: 0;
@@ -960,6 +980,11 @@ button.dk-status__item:focus-visible {
 }
 .dk-update__bar span[data-indeterminate="true"] {
   opacity: 0.5;
+}
+/* The ask for a GitHub star: the update prompt's card in the same corner, shown only when that prompt is not. */
+.dk-star .dk-update__icon {
+  background: var(--color-warn-wash);
+  color: var(--color-warn);
 }
 /* Stands out on the status bar until it is acted on. */
 .dk-status__item--update {
@@ -1169,7 +1194,7 @@ button.dk-status__item:focus-visible {
   gap: 8px;
   margin-top: 12px;
 }
-/* Signed out: the account site's choices, stacked (Google, an address), and "Create account" under them. */
+/* Signed out: the account site's choices, stacked (Google, GitHub, an address), and "Create account" under them. */
 .dk-account__choices {
   display: flex;
   flex-direction: column;
@@ -1182,7 +1207,8 @@ button.dk-status__item:focus-visible {
   width: 100%;
   height: 30px;
 }
-.dk-account__google {
+.dk-account__google,
+.dk-account__github {
   flex: none;
 }
 .dk-account__create {

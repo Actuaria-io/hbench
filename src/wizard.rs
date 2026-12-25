@@ -1,6 +1,7 @@
 //! `hbench run` with no tasks given: pick the tasks, agent and model on the terminal (arrow keys), then print the
 //! equivalent command so the next run can skip the questions.
 
+use crate::agents::model_server::ServerSetup;
 use crate::config::{DatasetConfig, TaskRef};
 use crate::task::Task;
 use crate::{RunArgs, agents, oci, registry};
@@ -74,6 +75,8 @@ struct Answers {
 /// A self-hosted model server the agent talks to.
 struct Local {
     env: Vec<EnvAnswer>,
+    /// Agent options the server needs (`--ak`).
+    kwargs: &'static [(&'static str, &'static str)],
     /// What served the model (`--model-served-by`), if given.
     served_by: Option<String>,
 }
@@ -427,6 +430,12 @@ fn apply(a: &mut RunArgs, ans: Answers, mut cmd: Vec<String>) -> Vec<String> {
             cmd.extend(["--ae".into(), format!("{}={}", e.name, e.shown)]);
             a.agent_env.push((e.name, e.value));
         }
+        for (k, v) in local.kwargs {
+            if !a.agent_kwargs.iter().any(|(set, _)| set == k) {
+                cmd.extend(["--ak".into(), format!("{k}={v}")]);
+                a.agent_kwargs.push((k.to_string(), v.to_string()));
+            }
+        }
         if a.model_served_by.is_none()
             && let Some(by) = local.served_by
         {
@@ -451,8 +460,9 @@ async fn pick_model(t: &ColorfulTheme, agent: &str, suggested: Option<&str>) -> 
             }
         })
         .collect();
-    // gemini-cli speaks only Gemini's API, which self-hosted servers don't serve.
-    let offer_self_hosted = agent != "gemini-cli";
+    // Not for an agent that reaches only its maker's service (gemini-cli, cursor-cli…).
+    let server = agents::model_server::server_setup(agent);
+    let offer_self_hosted = server.is_some();
     if offer_self_hosted {
         labels.push(format!("{:<12}{}", "self-hosted", style("llama.cpp, vLLM, LM Studio, MLX… (OpenAI-compatible URL)").dim()));
     }
@@ -460,8 +470,8 @@ async fn pick_model(t: &ColorfulTheme, agent: &str, suggested: Option<&str>) -> 
     let def = PROVIDERS.iter().position(|(p, _)| Some(*p) == sp).unwrap_or(0);
     let i = Select::with_theme(t).with_prompt("Provider").items(&labels).default(def).interact()?;
     let Some((p, models)) = PROVIDERS.get(i) else {
-        if offer_self_hosted && i == PROVIDERS.len() {
-            let (m, local) = pick_self_hosted(t, agent).await?;
+        if let Some(setup) = server.filter(|_| i == PROVIDERS.len()) {
+            let (m, local) = pick_self_hosted(t, setup).await?;
             return Ok((m, Some(local)));
         }
         return Ok((Input::with_theme(t).with_prompt("Model (provider/name)").interact_text()?, None));
@@ -533,9 +543,9 @@ pub(crate) fn served_by_guess(server: &str) -> Option<String> {
     served_by_ok(&name).then_some(name)
 }
 
-/// A self-hosted server's URL and model, and what served it; the model and env that point `agent` at it (Anthropic's API for
-/// claude-code, OpenAI's for every other agent).
-async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Local)> {
+/// A self-hosted server's URL and model, and what served it; the model, env and options that point the agent at it,
+/// as `setup` says.
+async fn pick_self_hosted(t: &ColorfulTheme, setup: ServerSetup) -> Result<(String, Local)> {
     let typed: String = Input::with_theme(t).with_prompt("Server URL").default("http://localhost:8080".into()).interact_text()?;
     let root = server_root(&typed);
     let from_env = std::env::var(SELF_HOSTED_KEY_ENV).ok().filter(|k| !k.is_empty());
@@ -564,7 +574,7 @@ async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Loc
         [] => Input::with_theme(t).with_prompt("Model name").interact_text()?,
         _ => ids[Select::with_theme(t).with_prompt("Model").items(&ids).default(0).max_length(12).interact()?].clone(),
     };
-    let inside = from_container(&root);
+    let inside = if setup.from_host { root.clone() } else { from_container(&root) };
     if inside != root {
         eprintln!("  {}", style(format!("the agent's container reaches it at {inside}")).dim());
         if cfg!(target_os = "linux") {
@@ -574,11 +584,8 @@ async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Loc
             );
         }
     }
-    let (provider, base_name, base, key_name) = if agent == "claude-code" {
-        ("anthropic", "ANTHROPIC_BASE_URL", inside, "ANTHROPIC_API_KEY")
-    } else {
-        ("openai", "OPENAI_BASE_URL", format!("{inside}/v1"), "OPENAI_API_KEY")
-    };
+    let (base_name, key_name) = (setup.base_url_env, setup.api_key_env);
+    let base = if setup.v1 { format!("{inside}/v1") } else { inside };
     let key = match key {
         Some(k) => {
             if typed_key {
@@ -602,7 +609,7 @@ async fn pick_self_hosted(t: &ColorfulTheme, agent: &str) -> Result<(String, Loc
         )
         .interact_text()?;
     let served_by = Some(by.trim().to_string()).filter(|b| !b.is_empty());
-    Ok((format!("{provider}/{id}"), Local { env, served_by }))
+    Ok((setup.model_name(&id), Local { env, kwargs: setup.kwargs, served_by }))
 }
 
 fn shell_quote(s: &str) -> String {
@@ -688,13 +695,14 @@ mod tests {
             tasks: None,
             agent: Some("codex".into()),
             model: Some("openai/qwen".into()),
-            local: Some(Local { env, served_by: Some("llama.cpp".into()) }),
+            local: Some(Local { env, kwargs: &[("llm_type", "openai")], served_by: Some("llama.cpp".into()) }),
         };
         assert_eq!(
             apply(&mut a, ans, typed(&["hbench", "run"])).join(" "),
-            "hbench run -p t -a codex -m openai/qwen --ae OPENAI_BASE_URL=http://h:8080/v1 --ae OPENAI_API_KEY=\"$SELF_HOSTED_API_KEY\" --model-served-by llama.cpp"
+            "hbench run -p t -a codex -m openai/qwen --ae OPENAI_BASE_URL=http://h:8080/v1 --ae OPENAI_API_KEY=\"$SELF_HOSTED_API_KEY\" --ak llm_type=openai --model-served-by llama.cpp"
         );
         assert_eq!(a.agent_env[1], ("OPENAI_API_KEY".to_string(), "sekrit".to_string()));
+        assert_eq!(a.agent_kwargs, [("llm_type".to_string(), "openai".to_string())]);
         assert_eq!(a.model_served_by.as_deref(), Some("llama.cpp"));
     }
 

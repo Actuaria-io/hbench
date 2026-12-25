@@ -18,7 +18,8 @@
   <a href="https://nodeq.tech/docs">Docs</a> |
   <a href="https://discord.gg/5b6wCn5sEK">Discord</a> |
   <a href="https://github.com/Actuaria-io/hbench/releases">Releases</a> |
-  <a href="https://github.com/Actuaria-io/hbench/issues">Issues</a>
+  <a href="https://github.com/Actuaria-io/hbench/issues">Issues</a> |
+  <a href="https://www.patreon.com/actuaria">Patreon</a>
 </h4>
 
 <p align="center">
@@ -26,6 +27,7 @@
   <a href="https://github.com/Actuaria-io/hbench/releases/latest"><img src="https://img.shields.io/github/v/release/Actuaria-io/hbench?label=release&color=brightgreen" alt="Latest release"></a>
   <a href="https://github.com/Actuaria-io/hbench/actions/workflows/ci.yml"><img src="https://github.com/Actuaria-io/hbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://discord.gg/5b6wCn5sEK"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://www.patreon.com/actuaria"><img src="https://img.shields.io/badge/sponsor-Patreon-F96854.svg?logo=patreon&logoColor=white" alt="Sponsor on Patreon"></a>
 </p>
 
 <img src="docs/images/new-run.png" width="100%" alt="Actuaria Studio: pick a domain, then a dataset and an agent to benchmark">
@@ -194,6 +196,11 @@ Useful options: `-l 5` runs only 5 tasks, `-k 3` runs each task 3 times, `-n 4` 
 
 hbench is built and maintained by [Actuaria](https://actuaria.io). See the
 [contributors graph](https://github.com/Actuaria-io/hbench/graphs/contributors) for everyone who has contributed.
+
+## Support the project
+
+hbench and [Actuaria Studio Essentials](desktop/README.md) are free. If they are useful to you, you can support
+their development on [Patreon](https://www.patreon.com/actuaria).
 
 ## License
 

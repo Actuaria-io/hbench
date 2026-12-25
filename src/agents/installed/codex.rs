@@ -103,11 +103,19 @@ impl Codex {
         r
     }
 
+    /// The model id codex asks for: the name after its last `/`. A server behind a base URL may name a model with
+    /// a `/` (`org/model`), so there only the provider comes off.
+    fn model_id(&self) -> Option<String> {
+        let m = self.args.model_name.as_deref()?;
+        let custom = self.base_config.contains_key(BASE_URL_KEY) || connection(&self.args, SPEC).configured_base_url.is_some();
+        Some(if custom { m.split_once('/').map_or(m, |(_, id)| id) } else { m.rsplit('/').next().unwrap() }.to_string())
+    }
+
     /// The ACP command's per-session `CODEX_CONFIG` (JSON with `, ` / `: ` separators).
     fn acp_session_config(&self) -> Option<String> {
         let mut items: Vec<(&str, Value)> = vec![];
-        if let Some(m) = &self.args.model_name {
-            items.push(("model", json!(m.rsplit('/').next().unwrap())));
+        if let Some(m) = self.model_id() {
+            items.push(("model", json!(m)));
         }
         let a = &self.args;
         let effort =
@@ -790,8 +798,7 @@ impl Agent for Codex {
 
     async fn run(&mut self, instruction: &str, cx: &AgentCtx<'_>, _ctx: &mut AgentContext, resume: bool) -> Result<()> {
         let instruction = self.args.render_instruction(instruction)?;
-        let Some(model_name) = &self.args.model_name else { bail!("Model name is required") };
-        let model = model_name.rsplit('/').next().unwrap().to_string();
+        let Some(model) = self.model_id() else { bail!("Model name is required") };
         let flags = self.cli_flags()?;
         let flags_arg = if flags.is_empty() { String::new() } else { format!("{flags} ") };
         let auth_json = self.auth_json_path()?;
@@ -899,6 +906,21 @@ mod tests {
         assert_eq!(backend(json!({}), &[(FORCE_AUTH_JSON.env, "on")]), None);
         assert_eq!(backend(json!({}), &[("OPENAI_BASE_URL", "http://100.67.202.9:1234/v1")]), Some(Backend::Custom));
         assert_eq!(backend(json!({"config": {"openai_base_url": "http://gw/v1"}}), &[]), Some(Backend::Custom));
+    }
+
+    #[test]
+    fn model_id_keeps_a_servers_own_slashes() {
+        let id = |env: &[(&str, &str)], kwargs: Value, model: &str| {
+            let mut all = vec![("OPENAI_BASE_URL", ""), ("OPENAI_API_BASE", "")];
+            all.extend_from_slice(env);
+            agent(kwargs, &all, Some(model)).unwrap().model_id().unwrap()
+        };
+        assert_eq!(id(&[], json!({}), "openai/gpt-6.1-sol"), "gpt-6.1-sol");
+        assert_eq!(id(&[], json!({}), "openrouter/openai/gpt-6.1-sol"), "gpt-6.1-sol");
+        let server = [("OPENAI_BASE_URL", "http://gpu:8000/v1")];
+        assert_eq!(id(&server, json!({}), "openai/qwen3"), "qwen3");
+        assert_eq!(id(&server, json!({}), "openai/mlx-community/Qwen3"), "mlx-community/Qwen3");
+        assert_eq!(id(&[], json!({"config": {"openai_base_url": "http://gw/v1"}}), "openai/org/m"), "org/m");
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { ApiError, p, send, useApi } from "../../lib/api";
 import * as fmt from "../../lib/fmt";
 import { useUrlState } from "../../lib/state";
 import type { JobResult, TrialSummary } from "../../lib/types";
-import { NotFound, useCommands, useTitle, type Command } from "../../shell";
+import { NotFound, useAppConfig, useCommands, useTitle, type Command } from "../../shell";
 import * as Icon from "../../ui/icons";
 import { CopyButton, ErrorBox, PageHead, SkeletonRows, Tabs } from "../../ui/kit";
 import { Dialog, useToast } from "../../ui/overlay";
@@ -13,7 +13,7 @@ import { Charts } from "./Charts";
 import { ConfigTab } from "./ConfigTab";
 import { StatsStrip } from "./Stats";
 import { TasksTab, TrialsTab } from "./Lists";
-import { trialHref } from "./util";
+import { shareHref, trialHref } from "./util";
 import "./job.css";
 
 const TABS = [
@@ -32,6 +32,8 @@ export default function Job() {
   const [poll, setPoll] = useState(true);
   const res = useApi<JobResult>(p("jobs", job), { poll: poll ? 4000 : undefined });
   const live = !!res.data && !res.data.finished_at && !res.data.stopped_at;
+  // A public link to this job: read-only, nothing else to go to.
+  const shared = !!useAppConfig()?.shared_job;
   useEffect(() => setPoll(!res.data || live), [res.data, live]);
   const listPoll = live ? 4000 : undefined;
   const chart = useApi<TrialSummary[]>(p("jobs", job, "chart-trials"), { poll: listPoll });
@@ -55,11 +57,16 @@ export default function Job() {
   const commands = useMemo<Command[]>(
     () => [
       ...TABS.map((t) => ({ id: `job-tab:${t.id}`, label: `Show ${t.label.toLowerCase()}`, group: "This job", run: () => setTab(t.id) })),
-      { id: "job:analyze", label: "Analyze trials…", group: "This job", run: () => setAnalyze(true) },
-      ...(live ? [{ id: "job:stop", label: "Stop this run…", group: "This job", run: () => setStopAsk(true) }] : []),
+      ...(shared
+        ? []
+        : [
+            { id: "job:analyze", label: "Analyze trials…", group: "This job", run: () => setAnalyze(true) },
+            ...(live ? [] : [{ id: "job:share", label: "Share report…", group: "This job", run: () => navigate(shareHref(job)) }]),
+            ...(live ? [{ id: "job:stop", label: "Stop this run…", group: "This job", run: () => setStopAsk(true) }] : []),
+          ]),
       ...(chart.data ?? []).map((t) => ({ id: `job-trial:${t.name}`, label: t.name, group: "Trials in this job", hint: fmt.score(t.reward), run: () => navigate(trialHref(job, t.name)) })),
     ],
-    [chart.data, job, live],
+    [chart.data, job, live, shared],
   );
   useCommands(commands);
 
@@ -71,11 +78,11 @@ export default function Job() {
   return (
     <div className="page">
       <PageHead
-        crumbs={[{ to: "/", label: "Jobs" }]}
+        crumbs={shared ? [] : [{ to: "/", label: "Jobs" }]}
         title={
           <span className="job-title">
             <span className="trunc">{job}</span>
-            {path && <CopyButton text={path} label="Copy job path" />}
+            {path && !shared && <CopyButton text={path} label="Copy job path" />}
           </span>
         }
         meta={
@@ -99,7 +106,8 @@ export default function Job() {
           )
         }
         actions={
-          <>
+          !shared && (
+            <>
             {live &&
               (stopping ? (
                 <button className="btn btn--danger" disabled={!canForce} onClick={() => setStopAsk(true)} title={canForce ? "Remove the run's containers now" : "Trials in progress are being cancelled"}>
@@ -113,13 +121,19 @@ export default function Job() {
             <button className="btn" onClick={() => setAnalyze(true)}>
               <Icon.Sparkle size={14} /> Analyze
             </button>
+            {r && !live && (
+              <Link className="btn" to={shareHref(job)}>
+                <Icon.Share size={14} /> Share
+              </Link>
+            )}
             <Link className="btn" to={`/compare?job=${encodeURIComponent(job)}`}>
               <Icon.Columns size={14} /> Compare with…
             </Link>
             <button className="btn btn--danger btn--icon" onClick={() => setDel(true)} aria-label="Delete job" title="Delete job">
               <Icon.Trash size={14} />
             </button>
-          </>
+            </>
+          )
         }
       />
       {res.error && !r && <ErrorBox error={res.error} onRetry={res.reload} />}
@@ -131,7 +145,7 @@ export default function Job() {
         {tab === "tasks" && <TasksTab job={job} poll={listPoll} />}
         {tab === "trials" && <TrialsTab job={job} poll={listPoll} />}
         {tab === "charts" && <Charts job={job} trials={chart.data} error={chart.error} />}
-        {tab === "analysis" && <AnalysisTab job={job} tick={analysisTick} onAnalyze={() => setAnalyze(true)} />}
+        {tab === "analysis" && <AnalysisTab job={job} tick={analysisTick} onAnalyze={shared ? undefined : () => setAnalyze(true)} />}
         {tab === "config" && <ConfigTab job={job} />}
       </div>
 

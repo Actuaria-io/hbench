@@ -113,8 +113,8 @@ fn route(app: &App, req: &Req) -> Res {
         }
         ("GET", ["pricing"]) => pricing(&q.required("model")?),
         ("GET", s) if app.mode == Mode::Tasks => app.tasks_get(s, &q),
-        ("GET", s) => app.jobs_get(s, &q),
-        (m, s) if app.mode == Mode::Jobs => app.jobs_write(m, s, req),
+        ("GET", s) => app.share_get(s).unwrap_or_else(|| app.jobs_get(s, &q)),
+        (m, s) if app.mode == Mode::Jobs => app.share_write(m, s).unwrap_or_else(|| app.jobs_write(m, s, req)),
         _ => Err(err(405, "Method Not Allowed")),
     }
 }

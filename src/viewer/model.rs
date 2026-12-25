@@ -155,8 +155,8 @@ pub(super) fn reasoning_effort(config: &Value) -> Option<String> {
 pub(super) fn split_model(model: Option<&str>) -> Option<(Option<String>, String)> {
     let m = model.filter(|m| !m.is_empty())?;
     Some(match m.split_once('/') {
-        Some((p, n)) => (Some(p.into()), n.into()),
-        None => (None, m.into()),
+        Some((p, n)) if !p.is_empty() => (Some(p.into()), n.into()),
+        _ => (None, m.into()),
     })
 }
 

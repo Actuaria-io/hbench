@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     default_provider: None,
     api_key_envs: &["LLM_API_KEY"],
     base_url_envs: &["LLM_BASE_URL", "HOSTED_VLLM_API_BASE", "VLLM_API_BASE", "OPENAI_API_BASE", "AZURE_API_BASE"],

@@ -553,6 +553,37 @@ containers are torn down, finished trials keep their results; if the run is stil
 the button offers a force stop, as a second Ctrl-C does. `POST /api/jobs/<job>/stop` signals a run the viewer
 launched, and for any other run leaves `stop-requested` in the job dir, which every `hbench run` watches.
 
+A job that has ended has a Share button. It opens the job's share page (`/jobs/<job>/share`), which sends the
+job's report outside this machine. The report (`GET /api/jobs/<job>/report.html`) is one HTML page with no scripts
+and no outside files, holding scores, tasks, trials, tokens, cost and each trial's trajectory (messages, tool calls and
+their results, each text cut at 8000 characters), with no logs, files or env values; known secrets are scrubbed. There are three ways to share it, each needing a program on the machine; the page
+says which are missing:
+
+- **Public link**: `cloudflared tunnel --url` in front of a listener of its own that serves the viewer's web app
+  showing that one job, as `hbench view` does (trials, trajectories, logs and files), read-only: GET only, the
+  jobs list holds only that job, every other job, run, compare and share route answers 404, and `/api/config`
+  carries `shared_job` so the app hides what a visitor can't use. The jobs folder in its answers becomes `.` and
+  the home folder `~`; known secrets are scrubbed. The viewer's port is never tunnelled, because a request through
+  a tunnel arrives from loopback and could start runs. The link is new each time and lives while the viewer runs. Cloudflare starts serving a new link
+  some seconds, at times most of a minute, after cloudflared prints it, and a browser that opens it before then
+  is told the name doesn't exist and remembers that for a minute; so the link is shown only once it opens. If cloudflared is
+  missing, Install downloads its latest release into `~/.cache/hbench/bin`.
+- **Orca artifact**: `orca artifacts share` uploads the page to the user's Orca account and answers a link that
+  stays up without the viewer. "Send again" updates the same link; "Stop sharing" deletes the artifact. hbench
+  keeps the page it sent and the link under `~/.cache/hbench/share`, not in the job folder.
+- **Claude Code artifact**: Claude Code publishes artifacts only from a session its user runs (not from
+  `claude -p`), so hbench writes the page to a file and shows the `claude '…'` command that publishes it; Claude
+  Code prints the link. The page says when Claude Code is missing, not signed in with a claude.ai account, or has
+  artifacts turned off.
+
+The Shared links page (`/shared`) lists every link that is out, from `GET /api/share/links`: this viewer's public
+links, and each Orca artifact hbench shared from this machine, whichever jobs folder it came from and whether or not
+its job still exists. Revoke (`DELETE /api/share/links/<kind>/<id>`) stops the tunnel or deletes the artifact. An
+expired artifact is only removed from the list. When Orca has no artifact for a record (it was deleted from Orca, or
+shared under another Orca profile), the page says so and offers to drop the record alone.
+
+Sharing is off (403) when the viewer is not bound to a loopback address.
+
 New run walks through three steps: a domain, a dataset from that domain's catalog, then the agent. The catalog is
 the default registry's dataset index (`$HBENCH_REGISTRY`, else `oci://ghcr.io/node-q/hbench-datasets`), listed by
 `GET /api/run/catalog` and kept for ten minutes. `assets/catalog/domains.json` names the domains, in tile order,
@@ -564,10 +595,16 @@ An agent's model can come from a self-hosted, OpenAI-compatible server (llama.cp
 instead of a provider: "Use a self-hosted server" under Model takes the server's URL and, if it checks one, an API
 key (`${VAR}` reads it from `hbench view`'s environment). `POST /api/run/server-models` lists the models the server's
 `/v1/models` serves and guesses `model_served_by` from its `Server` header. The run then gets what the `hbench run`
-wizard's self-hosted choice gives: `openai/<model>` with `OPENAI_BASE_URL`/`OPENAI_API_KEY` (claude-code:
-`anthropic/<model>` with `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`), the URL as the agent's container reaches it
-(this machine's loopback becomes `host.docker.internal`), and `model_served_by`. Loading such a run from Recent runs
-shows the server again.
+wizard's self-hosted choice gives, which is the agent's own way to reach a server (`agent_servers` in
+`GET /api/run/options`, from `src/agents/model_server.rs`): for most agents `openai/<model>` with
+`OPENAI_BASE_URL`/`OPENAI_API_KEY`; claude-code `<model>` as the server names it, with
+`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`; cline-cli `openai:<model>`; nemo-agent, pi and vibe also the agent option
+that selects an OpenAI-compatible endpoint (`llm_type=openai`, `model_api=openai-completions`, `backend=generic`).
+The URL is the one the agent reaches the server at: this machine's loopback becomes `host.docker.internal` for an agent
+in the task's container, and stays as typed for the agents that call the model from this machine (`terminus`,
+`terminus-1`, `terminus-2`, `computer-1`, `dspy-rlm`). An agent that runs only its maker's service (`cursor-cli`,
+`copilot-cli`, `devin`, `gemini-cli`, `kimi-code`, `deepseek-harness`, `junie`…) is not offered a server. Loading such
+a run from Recent runs shows the server again.
 
 After changing the UI:
 

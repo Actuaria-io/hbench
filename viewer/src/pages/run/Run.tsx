@@ -19,8 +19,9 @@ import { Picker } from "../../ui/Combobox";
 import { RetryPicker } from "./RetryPicker";
 import { cleanupOf, envKeyError, gitUrlError, hostsError, jobNameError, otherEnvKwargs, takesModel, withCleanup, type Cleanup } from "./pick";
 import { CUSTOM, DatasetCatalog, DomainGrid, domainHref, useCatalog } from "./catalog";
+import { HISTORY, MODELS, OPTIONS } from "./data";
 import { useDetails } from "./details";
-import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
+import { draftErrors, taskPickError, emptyDraft, fromConfig, hasSource, jsonError, newAgent, numError, serverSetup, sourceError, sourceLabel, takesServer, toConfig, versionError, type AgentDraft, type Draft, type Source } from "./form";
 import { NEW_SERVER, ServerPanel } from "./server";
 import { persistable } from "./credentials";
 import { KeyField } from "./KeyField";
@@ -43,10 +44,10 @@ export default function Run() {
   useTitle("New run");
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const options = useApi<RunOptions>("/api/run/options");
+  const options = useApi<RunOptions>(OPTIONS);
   const catalog = useCatalog();
-  const history = useApi<History>("/api/run/history?limit=20");
-  const models = useApi<{ models: string[] }>("/api/run/models");
+  const history = useApi<History>(HISTORY);
+  const models = useApi<{ models: string[] }>(MODELS);
   const [draft, setDraft] = useStored<Draft>("run:draft", emptyDraft(), persistable);
   const [launched, setLaunched] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiError | Error | null>(null);
@@ -55,6 +56,7 @@ export default function Run() {
   const toast = useToast();
 
   const specs = useMemo(() => options.data?.agent_kwargs ?? {}, [options.data]);
+  const servers = useMemo(() => options.data?.agent_servers ?? {}, [options.data]);
   const up = useCallback(
     (fn: (d: Draft) => void) => {
       const next = structuredClone(draft);
@@ -65,13 +67,13 @@ export default function Run() {
   );
   const load = useCallback(
     (cfg: Obj, name: string) => {
-      setDraft(fromConfig(cfg, specs));
+      setDraft(fromConfig(cfg, specs, servers));
       setSubmitted(false);
       setSubmitError(null);
       navigate(CONFIGURE);
       toast({ text: `Loaded the settings of ${name}.` });
     },
-    [setDraft, specs, toast, navigate],
+    [setDraft, specs, servers, toast, navigate],
   );
 
   const entry = catalogEntry(draft, catalog.data);
@@ -160,8 +162,8 @@ export default function Run() {
   }, [history.data, load]);
   useCommands(commands);
 
-  const config = useMemo(() => toConfig(draft, specs), [draft, specs]);
-  const errors = draftErrors(draft, specs);
+  const config = useMemo(() => toConfig(draft, specs, servers), [draft, specs, servers]);
+  const errors = draftErrors(draft, specs, servers);
   const noTasks = taskPickError(draft);
   if (draft.env.type !== "docker") errors.push("hbench runs docker environments only.");
 
@@ -530,7 +532,8 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
   const set = (patch: Partial<AgentDraft>) => onChange({ ...agent, ...patch });
   const nSet = Object.values(agent.kwargs).filter((v) => v.trim()).length;
   const advanced = [agent.n_concurrent && `${agent.n_concurrent} at a time`, agent.skills.trim() && "skills", agent.custom.length && `${agent.custom.length} custom options`, agent.env.length && `${agent.env.length} env vars`].filter(Boolean).join(" · ");
-  const offerServer = takesServer(agent.name);
+  const setup = serverSetup(agent.name, opts.agent_servers);
+  const offerServer = !!setup;
   const onServer = !!agent.server && offerServer;
   // Switching where the model comes from starts its name over: a provider/model name means nothing to a server.
   const useServer = (on: boolean) => set({ server: on ? (agent.server ?? NEW_SERVER) : null, model: "" });
@@ -553,7 +556,7 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
   return (
     <div className="run-agent">
       <div className="run-row run-row--agent">
-        <Select label={`Agent ${index + 1}`} value={agent.name} onChange={(name) => onChange({ ...agent, name, kwargs: {} })} options={agents} help={AGENT_NOTES[agent.name]} />
+        <Select label={`Agent ${index + 1}`} value={agent.name} onChange={(name) => onChange(agent.server && !takesServer(name, opts.agent_servers) ? { ...agent, name, kwargs: {}, server: null, model: "" } : { ...agent, name, kwargs: {} })} options={agents} help={AGENT_NOTES[agent.name]} />
         {!takesModel(agent.name) ? (
           <div className="field run-modelsrc">
             <span className="field__label">Model</span>
@@ -592,7 +595,7 @@ function AgentCard({ index, agent, agents, opts, suggestions, specs, removable, 
           </button>
         )}
       </div>
-      {onServer && <ServerPanel agent={agent} onChange={onChange} />}
+      {onServer && setup && <ServerPanel agent={agent} setup={setup} onChange={onChange} />}
       <KeyField agent={agent} creds={opts.credentials} onChange={onChange} />
       <Section title={`${agent.name} options`} summary={specs.length ? (nSet ? `${nSet} set` : `${specs.length} available`) : "none declared"} open={specs.some((s) => s.required)}>
         {specs.length ? (
@@ -754,14 +757,19 @@ function JobSection({ draft, up, opts, jobNameServerError }: { draft: Draft; up:
 
 // ---------------------------------------------------------------- preview, history, launch status
 
+// The preview's height: a config is always longer, so the box waiting for it is this tall too.
+const PREVIEW_HEIGHT = "52vh";
+// The config.yaml shown last, so the preview opens with it and then takes the draft's own.
+let lastYaml: string | undefined;
+
 function Preview({ config }: { config: Obj }) {
   const body = useDebounced(config, 350);
-  const [yaml, setYaml] = useState<string>();
+  const [yaml, setYaml] = useState(lastYaml);
   const [err, setErr] = useState<string>();
   useEffect(() => {
     let live = true;
     send<string>("POST", "/api/run/config.yaml", body)
-      .then((t) => live && (setYaml(t), setErr(undefined)))
+      .then((t) => live && (setYaml((lastYaml = t)), setErr(undefined)))
       .catch((e) => live && setErr(e.message));
     return () => {
       live = false;
@@ -787,7 +795,7 @@ function Preview({ config }: { config: Obj }) {
         <p className="run-cli mono">
           <span className="faint">$</span> hbench run -c config.yaml
         </p>
-        {err ? <p className="field__help is-error">{err}</p> : yaml ? <CodeView code={yaml} lang="yaml" lines={false} maxHeight="52vh" /> : <span className="skeleton" />}
+        {err ? <p className="field__help is-error">{err}</p> : yaml ? <CodeView code={yaml} lang="yaml" lines={false} maxHeight={PREVIEW_HEIGHT} /> : <span className="skeleton" style={{ height: PREVIEW_HEIGHT }} />}
       </div>
     </div>
   );
