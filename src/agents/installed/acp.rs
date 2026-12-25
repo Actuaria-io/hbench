@@ -960,11 +960,12 @@ fn dependencies_command(kind: &str) -> String {
             chmod -R a+rX {PYTHON_INSTALL_DIR} {RUNNER_VENV_PATH}
 
             if [ \"{install_uv}\" = \"1\" ] && [ ! -x {RUNNER_VENV_PATH}/bin/uvx ]; then
-              {uv} pip install --python {py} {uv_pip}
+              {uv} pip install --python {py} uv=={uv_version}
             fi",
         uv_install = uv_install(Some(UV_INSTALL_DIR)),
         protocol = pins::ACP_PROTOCOL.requirement(),
-        uv_pip = pins::UV.requirement(),
+        // `UV` is a GitHub pin, so its `requirement()` is not a PyPI name.
+        uv_version = pins::UV.version,
     )
 }
 
@@ -1364,6 +1365,7 @@ mod tests {
         )));
         assert!(d.contains("curl -LsSf https://astral.sh/uv/0.13.1/install.sh | env UV_INSTALL_DIR=/opt/hbench-acp-tools sh"));
         assert!(d.contains("/opt/hbench-acp-tools/uv venv --python 3.12 /opt/hbench-acp-venv") && d.contains("[ \"1\" = \"1\" ]"));
+        assert!(d.contains("uv pip install --python /opt/hbench-acp-venv/bin/python uv==0.13.1\n") && !d.contains("astral-sh/uv=="));
         assert!(dependencies_command("binary").contains("xz-utils"));
         let n = node_install_command();
         assert!(n.contains("nvm install 22") && n.contains("musl"));
