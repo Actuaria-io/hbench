@@ -58,9 +58,14 @@ if command -v sha256sum >/dev/null 2>&1; then sha256sum -c sum >/dev/null; else 
 tar -xzf "hbench-$tag-$target.tar.gz"
 mkdir -p "$DIR"
 install -m 755 "hbench-$tag-$target/hbench" "$DIR/hbench"
-# Keep the tarball's license and readme beside the binary instead of dropping them.
-for f in LICENSE README.md; do
-  if [ -f "hbench-$tag-$target/$f" ]; then install -m 644 "hbench-$tag-$target/$f" "$DIR/$f"; fi
-done
+# The tarball's license and readme go to hbench's own doc dir: in $DIR they could overwrite another tool's. A failure
+# here, or no HOME, does not fail the install.
+data=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}
+if [ -n "$data" ]; then
+  mkdir -p "$data/doc/hbench" 2>/dev/null || true
+  for f in LICENSE README.md; do
+    install -m 644 "hbench-$tag-$target/$f" "$data/doc/hbench/$f" 2>/dev/null || true
+  done
+fi
 echo "installed hbench $tag to $DIR/hbench"
 case ":$PATH:" in *":$DIR:"*) ;; *) echo "add $DIR to your PATH" ;; esac
