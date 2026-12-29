@@ -5,7 +5,7 @@ import * as fmt from "../../lib/fmt";
 import { useStored } from "../../lib/state";
 import type { TrialSummary } from "../../lib/types";
 import { Empty, ErrorBox, Seg, SkeletonRows } from "../../ui/kit";
-import { tokenSum, trialHref } from "./util";
+import { countedReward, tokenSum, trialHref } from "./util";
 
 type XKey = "cost" | "duration" | "tokens";
 const X: Record<XKey, { label: string; get: (t: TrialSummary) => number | null; fmt: (n: number) => string; tick?: (n: number) => string }> = {
@@ -78,7 +78,7 @@ function Frontier({ trials }: { trials: TrialSummary[] }) {
     for (const t of trials) groups.set(groupOf(t), [...(groups.get(groupOf(t)) ?? []), t]);
     const out: Pt[] = [];
     for (const [label, ts] of groups) {
-      const ys = ts.map((t) => t.reward).filter((v): v is number => typeof v === "number");
+      const ys = ts.map(countedReward).filter((v): v is number => typeof v === "number");
       const xs = ts.map(x.get).filter((v): v is number => typeof v === "number");
       if (ys.length && xs.length) out.push({ label: label || "(unnamed)", x: mean(xs), y: mean(ys), n: ts.length });
     }
@@ -207,7 +207,7 @@ function Waffle({ job, trials }: { job: string; trials: TrialSummary[] }) {
         <div className="chart-scroll">
           <div className={`waffle${transposed ? " waffle--cols" : ""}`}>
             {groups.map(([k, ts]) => {
-              const rs = ts.map((t) => t.reward).filter((v): v is number => typeof v === "number");
+              const rs = ts.map(countedReward).filter((v): v is number => typeof v === "number");
               return (
                 <div key={k} className="waffle__group">
                   <span className="waffle__label trunc" title={k}>

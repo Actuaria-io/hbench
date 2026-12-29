@@ -429,3 +429,47 @@ fn corrupt_job_files_are_422_not_500() {
     write(&app.folder.join(job).join("analysis.json"), "not json either");
     assert_eq!(get(&app, &format!("/api/jobs/{job}/analysis")).0, 422);
 }
+
+/// One trial scored 1, one 0, one with other metrics but no `reward`: every surface says the same reward.
+#[test]
+fn one_reward_for_the_home_page_the_tasks_and_the_report() {
+    let job = |rewards: [Value; 3]| {
+        let root = std::env::temp_dir().join(format!("hbench-reward-{}", uuid::Uuid::new_v4()));
+        let mut results = vec![];
+        for (i, rw) in rewards.into_iter().enumerate() {
+            let dir = root.join(format!("j/t__{i}"));
+            trial(&dir, "t", None, None, "2026-01-02T00:00:00Z", Some("2026-01-02T00:00:10Z"), 0.1);
+            let mut r: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("result.json")).unwrap()).unwrap();
+            r["verifier_result"] = json!({"rewards": rw});
+            write(&dir.join("result.json"), &r.to_string());
+            results.push(r);
+        }
+        let mut stats: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>> = Default::default();
+        for r in &results {
+            for (k, v) in r["verifier_result"]["rewards"].as_object().unwrap() {
+                stats.entry(k.clone()).or_default().entry(v.to_string()).or_default().push(r["trial_name"].as_str().unwrap().into());
+            }
+        }
+        write(&root.join("j/config.json"), r#"{"job_name":"j","agents":[{"name":"claude-code"}]}"#);
+        let result = json!({"id": uuid::Uuid::nil(), "started_at": "2026-01-02T00:00:00Z", "finished_at": "2026-01-02T00:01:00Z", "n_total_trials": 3,
+            "stats": {"n_completed_trials": 3, "evals": {"k": {"n_trials": 3, "metrics": [{"acc": 0.333}], "reward_stats": stats}}}});
+        write(&root.join("j/result.json"), &result.to_string());
+        App::new(root.canonicalize().unwrap(), Mode::Jobs, true)
+    };
+    let app = job([json!({"reward": 1}), json!({"reward": 0.0}), json!({"acc": 1, "partial": 0.5})]);
+    let mean = 1.0 / 3.0;
+    assert_eq!(get(&app, "/api/jobs").1["items"][0]["mean_reward"].as_f64(), Some(mean));
+    assert_eq!(get(&app, "/api/jobs/j/tasks").1["items"][0]["avg_reward"].as_f64(), Some(mean));
+    let trials = get(&app, "/api/jobs/j/trials?sort_by=name&sort_order=asc").1;
+    assert_eq!((trials["items"][0]["reward"].as_f64(), &trials["items"][2]["reward"]), (Some(1.0), &Value::Null));
+    assert_eq!(trials["items"][2]["evals"]["acc"]["metrics"][0]["acc"], 1.0);
+    let page = app.report_html("j").ok().unwrap();
+    assert!(page.contains(
+        "<span class=\"card__value\">0.333</span><span class=\"card__sub\">3 finished trials · 1 without a reward, counted as 0</span>"
+    ));
+
+    // No trial has a `reward`: no number on the home page, and no mean reward card.
+    let app = job([json!({"acc": 1}), json!({"acc": 0}), json!({"acc": 1})]);
+    assert_eq!(get(&app, "/api/jobs").1["items"][0]["mean_reward"], Value::Null);
+    assert!(!app.report_html("j").ok().unwrap().contains("mean reward"));
+}

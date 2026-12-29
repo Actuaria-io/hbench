@@ -72,6 +72,7 @@ impl App {
                         "name": name, "id": r["id"], "started_at": r["started_at"], "updated_at": r["updated_at"], "finished_at": r["finished_at"],
                         "stopped_at": r["stopped_at"], "n_total_trials": r["n_total_trials"], "n_completed_trials": st["n_completed_trials"], "n_errored_trials": st["n_errored_trials"],
                         "datasets": sources, "agents": agents, "providers": providers, "models": models, "environment_type": environment_type, "evals": evals,
+                        "mean_reward": mean_reward(st).map(|m| m.mean),
                         "total_input_tokens": num_or_null(uncached(st["n_input_tokens"].as_i64(), st["n_cache_tokens"].as_i64())),
                         "total_cached_input_tokens": st["n_cache_tokens"], "total_output_tokens": st["n_output_tokens"], "total_cost_usd": st["cost_usd"],
                     })
@@ -79,7 +80,7 @@ impl App {
                 None => json!({
                     "name": name, "id": null, "started_at": null, "updated_at": null, "finished_at": null, "stopped_at": null, "n_total_trials": 0, "n_completed_trials": 0,
                     "n_errored_trials": 0, "datasets": sources, "agents": agents, "providers": providers, "models": models, "environment_type": environment_type,
-                    "evals": {}, "total_input_tokens": null, "total_cached_input_tokens": null, "total_output_tokens": null, "total_cost_usd": null,
+                    "evals": {}, "mean_reward": null, "total_input_tokens": null, "total_cached_input_tokens": null, "total_output_tokens": null, "total_cost_usd": null,
                 }),
             };
             out.push((parse_dt(&summary["started_at"]).map(|d| ts(&d)), summary));
@@ -244,11 +245,8 @@ impl App {
             };
             let mi = &r["agent_info"]["model_info"];
             let evals = evals_from_rewards(numeric_rewards(&r["verifier_result"]["rewards"]));
-            let reward = evals
-                .as_object()
-                .and_then(|m| m.values().next())
-                .map(|e| e["metrics"][0].as_object().and_then(|m| m.values().next().cloned()).unwrap_or(Value::Null))
-                .unwrap_or(Value::Null);
+            // The `reward` key only: another metric is not the trial's reward.
+            let reward = evals["reward"]["metrics"][0]["reward"].clone();
             let (ni, nc, no, cost) = token_totals(&r);
             out.push(json!({
                 "name": name, "task_name": r["task_name"], "id": r["id"], "source": r.get("source").cloned().unwrap_or(Value::Null),

@@ -52,6 +52,8 @@ export interface JobSummary {
   models: string[];
   environment_type: string | null;
   evals: Record<string, EvalSummary>;
+  /** Mean of the `reward` key over the finished trials (0 for a trial without one); null when no trial has it. */
+  mean_reward: number | null;
   total_input_tokens: number | null;
   total_cached_input_tokens: number | null;
   total_output_tokens: number | null;

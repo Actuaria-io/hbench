@@ -26,7 +26,7 @@ function sortValue(j: JobSummary, key: string): unknown {
     case "duration":
       return fmt.ms(j.started_at, j.finished_at ?? j.stopped_at ?? (running(j) ? new Date().toISOString() : null));
     case "result":
-      return fmt.firstMetric(j.evals);
+      return j.mean_reward;
     case "trials":
       return j.n_completed_trials;
     case "agents":
@@ -116,7 +116,7 @@ export default function Home() {
         </span>
       ),
     },
-    { id: "result", header: "Result", sort: "result", cell: (j) => <Reward value={fmt.firstMetric(j.evals)} /> },
+    { id: "result", header: "Result", sort: "result", cell: (j) => <Reward value={j.mean_reward} /> },
     { id: "agents", header: "Agent", sort: "agents", cell: (j) => j.agents.join(", ") || <span className="faint">—</span> },
     {
       id: "models",

@@ -193,6 +193,29 @@ pub(super) fn token_totals(r: &Value) -> (Option<i64>, Option<i64>, Option<i64>,
     (sum("n_input_tokens"), sum("n_cache_tokens"), sum("n_output_tokens"), cost)
 }
 
+/// A job's mean reward, how many trials have one, and how many trials it is the mean of.
+pub(super) struct MeanReward {
+    pub mean: f64,
+    pub with_reward: i64,
+    pub trials: i64,
+}
+
+/// The mean of the `reward` key over every finished trial of a job (`stats` as `job_stats` returns it). A finished
+/// trial without the key counts as 0, as in the task averages and the CLI's metrics. None when no trial has the key:
+/// other metrics are never shown as the reward.
+pub(super) fn mean_reward(stats: &Value) -> Option<MeanReward> {
+    let (mut sum, mut with_reward) = (0.0, 0);
+    for e in stats["evals"].as_object()?.values() {
+        for (v, names) in e["reward_stats"]["reward"].as_object().into_iter().flatten() {
+            let n = names.as_array().map_or(0, Vec::len) as i64;
+            sum += v.parse::<f64>().ok()? * n as f64;
+            with_reward += n;
+        }
+    }
+    let trials = stats["n_completed_trials"].as_i64().unwrap_or(0).max(with_reward);
+    (with_reward > 0).then(|| MeanReward { mean: sum / trials as f64, with_reward, trials })
+}
+
 /// Numeric (non-bool) rewards as floats.
 pub(super) fn numeric_rewards(rewards: &Value) -> Vec<(String, f64)> {
     rewards

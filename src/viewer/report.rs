@@ -351,11 +351,14 @@ impl App {
         );
 
         // Headline numbers.
-        let rewards: Vec<f64> = trials.iter().filter_map(|t| t["reward"].as_f64()).collect();
         h.push_str("<section class=\"cards\">");
-        if !rewards.is_empty() {
-            let mean = rewards.iter().sum::<f64>() / rewards.len() as f64;
-            card(&mut h, "mean reward", &format!("{mean:.3}"), &format!("{} graded trials", rewards.len()));
+        if let Some(m) = mean_reward(stats) {
+            let missing = m.trials - m.with_reward;
+            let sub = match missing {
+                0 => format!("{} finished trials", m.trials),
+                _ => format!("{} finished trials · {missing} without a reward, counted as 0", m.trials),
+            };
+            card(&mut h, "mean reward", &format!("{:.3}", m.mean), &sub);
         }
         let mut extra = vec![];
         for (k, label) in [
