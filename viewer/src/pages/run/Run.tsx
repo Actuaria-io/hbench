@@ -9,6 +9,7 @@ import { CodeView } from "../../ui/content";
 import { Empty, ErrorBox, Loading, PageHead, Spinner } from "../../ui/kit";
 import { useToast } from "../../ui/overlay";
 import { ApiError, enc, send, useApi } from "../../lib/api";
+import { useAppConfig } from "../../shell";
 import { ago } from "../../lib/fmt";
 import { useDebounced, useStored } from "../../lib/state";
 import type { Catalog, CatalogDataset, KwargSpec, Obj, RunOptions, RunStatus } from "../../lib/types";
@@ -43,6 +44,7 @@ function catalogEntry(d: Draft, catalog: Catalog | undefined): CatalogDataset | 
 export default function Run() {
   useTitle("New run");
   const navigate = useNavigate();
+  const readOnly = !!useAppConfig()?.read_only;
   const [params] = useSearchParams();
   const options = useApi<RunOptions>(OPTIONS);
   const catalog = useCatalog();
@@ -318,8 +320,16 @@ export default function Run() {
                 Start over
               </button>
               <span className="toolbar__spacer" />
-              {noTasks ? <span className="run-submit__msg">{noTasks}</span> : submitted && errors.length > 0 ? <span className="run-submit__msg">{errors.length} to fix</span> : <RunSize draft={draft} entry={entry} />}
-              <button type="submit" className="btn btn--primary" disabled={busy || !!noTasks} data-state={busy ? "loading" : undefined}>
+              {readOnly ? (
+                <span className="run-submit__msg">This viewer is read-only: it is not bound to a loopback address, so runs cannot be started from it.</span>
+              ) : noTasks ? (
+                <span className="run-submit__msg">{noTasks}</span>
+              ) : submitted && errors.length > 0 ? (
+                <span className="run-submit__msg">{errors.length} to fix</span>
+              ) : (
+                <RunSize draft={draft} entry={entry} />
+              )}
+              <button type="submit" className="btn btn--primary" disabled={busy || !!noTasks || readOnly} data-state={busy ? "loading" : undefined}>
                 {busy ? <Spinner label="Starting" /> : <Icon.Play size={13} />}
                 {busy ? "Starting…" : "Start run"}
               </button>

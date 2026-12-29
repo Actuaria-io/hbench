@@ -156,7 +156,7 @@ impl App {
                 if !p.exists() {
                     return ok_json(json!({}));
                 }
-                ok_json(read_json(&p).ok_or_else(|| err(500, "Error reading analysis.json"))?)
+                ok_json(read_json(&p).ok_or_else(|| err(422, "Error reading analysis.json"))?)
             }
             ["jobs", job, "config"] => {
                 let cfg = (!job.contains('/')).then(|| job_config(&self.folder.join(job))).flatten();
@@ -282,7 +282,8 @@ impl App {
                 let agent = Self::step_root(&dir, step)?.join("agent");
                 let p = agent.join("trajectory.json");
                 if p.exists() {
-                    return ok_json(read_json(&p).ok_or_else(|| err(500, "Failed to parse trajectory.json"))?);
+                    // Unparseable user data is a 4xx: the file is the user's, not a server fault.
+                    return ok_json(read_json(&p).ok_or_else(|| err(422, "Failed to parse trajectory.json"))?);
                 }
                 ok_json(trajectory_of(&dir, &agent).unwrap_or(Value::Null))
             }
@@ -480,9 +481,9 @@ fn interaction(root: &Path) -> std::result::Result<Value, Err> {
             return Ok(Value::Null);
         }
         let t = read_text(p).map_err(|e| err(500, format!("Failed to parse {label}: {e}")))?.unwrap_or_default();
-        let v: Value = serde_json::from_str(&t).map_err(|e| err(500, format!("Failed to parse {label}: {e}")))?;
+        let v: Value = serde_json::from_str(&t).map_err(|e| err(422, format!("Failed to parse {label}: {e}")))?;
         if !v.is_object() {
-            return Err(err(500, format!("Failed to parse {label}: expected a JSON object")));
+            return Err(err(422, format!("Failed to parse {label}: expected a JSON object")));
         }
         Ok(v)
     };

@@ -109,7 +109,10 @@ fn route(app: &App, req: &Req) -> Res {
     match (req.method, segs.as_slice()) {
         ("GET", ["health"]) => ok_json(json!({"status": "ok"})),
         ("GET", ["config"]) => {
-            ok_json(json!({"folder": app.folder.to_string_lossy(), "mode": app.mode.as_str(), "environments": ENVIRONMENTS}))
+            let read_only = !app.bound_to_loopback;
+            ok_json(
+                json!({"folder": app.folder.to_string_lossy(), "mode": app.mode.as_str(), "environments": ENVIRONMENTS, "read_only": read_only}),
+            )
         }
         ("GET", ["pricing"]) => pricing(&q.required("model")?),
         ("GET", s) if app.mode == Mode::Tasks => app.tasks_get(s, &q),

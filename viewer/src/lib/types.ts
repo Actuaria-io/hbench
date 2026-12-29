@@ -25,6 +25,8 @@ export interface AppConfig {
   environments: string[];
   /** Set when this is a public link to one job: the app is read-only and shows only that job. */
   shared_job?: string;
+  /** True when the viewer is not bound to a loopback address: starting runs, analyzing and deleting jobs is off. */
+  read_only?: boolean;
 }
 
 /** `{metric_name: value}` maps; one per metric in an eval. */
@@ -50,6 +52,8 @@ export interface JobSummary {
   models: string[];
   environment_type: string | null;
   evals: Record<string, EvalSummary>;
+  /** Mean of the `reward` key over the finished trials (0 for a trial without one); null when no trial has it. */
+  mean_reward: number | null;
   total_input_tokens: number | null;
   total_cached_input_tokens: number | null;
   total_output_tokens: number | null;

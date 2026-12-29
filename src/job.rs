@@ -618,6 +618,29 @@ fn status_line(p: &JobProgress, n_total: usize, frame: usize, elapsed: Duration,
     )
 }
 
+/// The reward table's rows: label, value, trials. One row per value, highest first, whether a verifier wrote it as `1`
+/// or `1.0`. With metrics other than `reward`, each row starts with its metric's name, `reward` first.
+fn reward_rows(stats: &BTreeMap<String, BTreeMap<String, Vec<String>>>) -> Vec<(String, f64, usize)> {
+    let named = stats.keys().any(|k| k != "reward");
+    let kw = stats.keys().map(|k| k.chars().count()).max().unwrap_or(0);
+    let mut metrics: Vec<_> = stats.iter().collect();
+    metrics.sort_by_key(|(k, _)| *k != "reward");
+    let mut out = vec![];
+    for (k, vals) in metrics {
+        let mut rows: Vec<(f64, usize)> = vec![];
+        for (v, names) in vals {
+            let v = v.parse::<f64>().unwrap_or(f64::NAN);
+            match rows.iter_mut().find(|r| r.0 == v) {
+                Some(r) => r.1 += names.len(),
+                None => rows.push((v, names.len())),
+            }
+        }
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.extend(rows.into_iter().map(|(v, n)| (if named { format!("{:<kw$}  {v:?}", title_case(k)) } else { format!("{v:?}") }, v, n)));
+    }
+    out
+}
+
 const BAR: usize = 24;
 
 pub(crate) fn bar(frac: f64) -> (String, String) {
@@ -647,13 +670,12 @@ pub fn render_summary(jr: &JobResult, job_dir: &Path, color: bool) -> String {
             }
         }
         let pass: Vec<(String, f64)> = e.pass_at_k.iter().map(|(k, v)| (format!("Pass@{k}"), *v)).collect();
-        let rewards: Vec<(&String, usize)> =
-            e.reward_stats.values().flat_map(|vals| vals.iter().rev().map(|(v, n)| (v, n.len()))).collect();
+        let rewards = reward_rows(&e.reward_stats);
         let w = metrics
             .iter()
             .map(|(l, _)| l.chars().count())
             .chain(pass.iter().map(|(l, _)| l.len()))
-            .chain(rewards.iter().map(|(v, _)| v.chars().count()))
+            .chain(rewards.iter().map(|(l, ..)| l.chars().count()))
             .chain(e.exception_stats.keys().map(|x| x.chars().count()))
             .chain([10])
             .max()
@@ -730,8 +752,7 @@ pub fn render_summary(jr: &JobResult, job_dir: &Path, color: bool) -> String {
             s
         };
         if !rewards.is_empty() {
-            let mut rows: Vec<(String, usize, &str)> =
-                rewards.iter().map(|(v, n)| ((*v).clone(), *n, v.parse::<f64>().map(tone).unwrap_or("36"))).collect();
+            let mut rows: Vec<(String, usize, &str)> = rewards.into_iter().map(|(l, v, n)| (l, n, tone(v))).collect();
             if ungraded > 0 {
                 rows.push(("no reward".into(), ungraded, "2"));
             }
@@ -907,6 +928,22 @@ Job  runtime 1h 2m 5s
             "terminal-bench@2.0 • claude-code • deepseek/deepseek-v4-flash"
         );
         assert_eq!(title_case("Metric 1: pass_rate"), "Metric 1: Pass_Rate");
+    }
+
+    #[test]
+    fn reward_rows_merge_equal_values_and_name_the_metric() {
+        let stats = |s: &str| serde_json::from_str::<BTreeMap<String, BTreeMap<String, Vec<String>>>>(s).unwrap();
+        let rows = |s: &str| reward_rows(&stats(s)).into_iter().map(|(l, _, n)| (l, n)).collect::<Vec<_>>();
+        // 1 and 1.0 are one value; values sort as numbers (10 above 9).
+        assert_eq!(
+            rows(r#"{"reward":{"1":["a"],"1.0":["b","c"],"0":["d"],"9":["e"],"10":["f"]}}"#),
+            [("10.0".into(), 1), ("9.0".into(), 1), ("1.0".into(), 3), ("0.0".into(), 1)]
+        );
+        assert_eq!(
+            rows(r#"{"acc":{"1":["a"]},"partial":{"0.5":["a"]},"reward":{"1.0":["b"],"0":["c"]}}"#),
+            [("Reward   1.0".into(), 1), ("Reward   0.0".into(), 1), ("Acc      1.0".into(), 1), ("Partial  0.5".into(), 1)]
+        );
+        assert_eq!(rows(r#"{"acc":{"1":["a"]}}"#), [("Acc  1.0".into(), 1)]);
     }
 
     #[test]

@@ -109,14 +109,6 @@ export function model(provider: string | null | undefined, name: string | null |
   return provider ? `${provider}/${name}` : name;
 }
 
-/** First metric value of the first eval (`{"reward": {"metrics": [{"mean": 0.5}]}}` → 0.5). */
-export function firstMetric(evals: Record<string, { metrics: Record<string, number | null>[] }> | null | undefined): number | null {
-  const e = evals && Object.values(evals)[0];
-  const m = e?.metrics?.[0];
-  const v = m && Object.values(m)[0];
-  return isNum(v) ? v : null;
-}
-
 /** Display for a `__missing__` filter value. */
 export function filterLabel(v: string): string {
   if (v === "__missing__") return "(none)";
