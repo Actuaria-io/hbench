@@ -72,7 +72,7 @@ pub fn run() -> anyhow::Result<std::process::ExitCode> {
             println!("hbench {VERSION} is newer than the latest release of this channel ({latest}); not downgrading.");
             if beta_channel() {
                 println!(
-                    "to reinstall the beta channel: set -o pipefail && curl -fsSL {REPO}/releases/latest/download/install.sh | HBENCH_CHANNEL=beta sh"
+                    "to reinstall the beta channel: curl -fsSL {REPO}/releases/latest/download/install.sh -o hbench-install.sh && HBENCH_CHANNEL=beta sh hbench-install.sh"
                 );
             }
             return Ok(std::process::ExitCode::SUCCESS);
