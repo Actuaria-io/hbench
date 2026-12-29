@@ -29,5 +29,10 @@ export function evalValue(evals: Record<string, { metrics: Record<string, number
   return typeof v === "number" ? v : null;
 }
 
+/** A trial's reward as the averages count it: 0 for a finished trial without one, null while it has not finished. */
+export function countedReward(t: { reward: number | null; finished_at: string | null }): number | null {
+  return t.reward ?? (t.finished_at ? 0 : null);
+}
+
 /** Shared URL keys for the tasks/trials filters. */
 export const FILTER_KEYS = ["q", "agent", "provider", "model", "task", "source", "reasoning_effort"] as const;
