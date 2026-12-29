@@ -344,13 +344,29 @@ fn verifier_output(trial_dir: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.concat())
 }
 
+/// What `export` found: the rows, how many trial dirs it looked at, and why the others gave nothing.
+#[derive(Default)]
+pub struct ExportOutcome {
+    pub rows: Vec<Map<String, Value>>,
+    pub trials: usize,
+    /// Trials with no readable result.json (or an unknown agent).
+    pub no_result: usize,
+    /// Trials the filter passed over.
+    pub filtered: usize,
+    /// Trials with a result.json but no agent trajectory: oracle-style runs keep none.
+    pub no_trajectory: usize,
+}
+
 /// Export rows for every trial under `root`.
-pub fn export(root: &Path, o: &ExportOpts) -> Result<Vec<Map<String, Value>>> {
+pub fn export(root: &Path, o: &ExportOpts) -> Result<ExportOutcome> {
     let trials = iter_trial_dirs(root, o.recursive);
     eprintln!("[traces] Found {} trial directories under {}", trials.len(), root.display());
-    let mut rows = vec![];
+    let mut out = ExportOutcome { trials: trials.len(), ..Default::default() };
     for t in trials {
-        let Some(meta) = load_result(&t).as_ref().and_then(run_metadata) else { continue };
+        let Some(meta) = load_result(&t).as_ref().and_then(run_metadata) else {
+            out.no_result += 1;
+            continue;
+        };
         let wanted = match o.filter {
             TrialFilter::All => None,
             TrialFilter::Success => Some(true),
@@ -358,30 +374,58 @@ pub fn export(root: &Path, o: &ExportOpts) -> Result<Vec<Map<String, Value>>> {
         };
         if let Some(wanted) = wanted {
             match trial_is_success(&t) {
-                None => continue,
-                Some(ok) if ok != wanted => continue,
+                None => {
+                    out.no_result += 1;
+                    continue;
+                }
+                Some(ok) if ok != wanted => {
+                    out.filtered += 1;
+                    continue;
+                }
                 _ => {}
             }
         }
-        rows.extend(trial_rows(&t, &meta, o)?);
+        let rows = trial_rows(&t, &meta, o)?;
+        if rows.is_empty() {
+            out.no_trajectory += 1;
+        }
+        out.rows.extend(rows);
     }
-    Ok(rows)
+    Ok(out)
+}
+
+/// Why nothing was exportable: the reason that covers every trial when one does, else the breakdown.
+fn why_no_rows(out: &ExportOutcome) -> String {
+    if out.trials == 0 {
+        return "no trial directories found; pass a job or trial directory, or use --recursive to search deeper".into();
+    }
+    if out.no_trajectory == out.trials {
+        return "every trial has a result.json but no agent/trajectory.json — an oracle-style run keeps no agent trajectory to export"
+            .into();
+    }
+    if out.filtered == out.trials {
+        return "every trial was filtered out; export again without --filter to get all of them".into();
+    }
+    format!(
+        "{} of {} trials have no agent trajectory (oracle-style runs have none), {} have no readable result.json, {} were filtered out",
+        out.no_trajectory, out.trials, out.no_result, out.filtered
+    )
 }
 
 pub fn run(root: &Path, output: Option<&Path>, o: &ExportOpts) -> Result<()> {
     if !root.exists() {
         bail!("path not found: {}", root.display());
     }
-    let rows = export(root, o)?;
-    if rows.is_empty() {
-        bail!("no exportable trials under {} (trial dirs need result.json and an agent trajectory; check --filter)", root.display());
+    let out = export(root, o)?;
+    if out.rows.is_empty() {
+        bail!("no exportable trials under {} ({})", root.display(), why_no_rows(&out));
     }
-    let body: String = rows.iter().map(|r| serde_json::to_string(r).unwrap() + "\n").collect();
+    let body: String = out.rows.iter().map(|r| serde_json::to_string(r).unwrap() + "\n").collect();
     match output {
         Some(p) => std::fs::write(p, body).with_context(|| format!("writing {}", p.display()))?,
         None => print!("{body}"),
     }
-    eprintln!("Exported {} rows from {}", rows.len(), root.display());
+    eprintln!("Exported {} rows from {}", out.rows.len(), root.display());
     Ok(())
 }
 
@@ -442,7 +486,7 @@ mod tests {
     #[test]
     fn export_format_matches_reference() {
         let job = fixture();
-        let rows = export(&job, &opts()).unwrap();
+        let rows = export(&job, &opts()).unwrap().rows;
         assert_eq!(rows.len(), 2);
         let r0 = &rows[0];
         assert_eq!(
@@ -471,17 +515,40 @@ mod tests {
             filter: TrialFilter::Success,
             ..opts()
         };
-        let rows = export(&job.join("hello__abc1234"), &o).unwrap();
+        let rows = export(&job.join("hello__abc1234"), &o).unwrap().rows;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["episode"], "episode-1");
         assert_eq!((rows[0]["instruction"].as_str(), rows[0]["verifier_output"].as_str()), (Some("Make hello.txt"), Some("ok\n")));
         assert_eq!(rows[0]["conversations_sharegpt"][3], json!({"from": "gpt", "value": "Done."}));
-        assert!(export(&job, &ExportOpts { filter: TrialFilter::Failure, ..opts() }).unwrap().is_empty());
+        assert!(export(&job, &ExportOpts { filter: TrialFilter::Failure, ..opts() }).unwrap().rows.is_empty());
 
         let out = job.join("out.jsonl");
         run(&job, Some(&out), &opts()).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap().lines().count(), 2);
         assert_eq!(float_text(&json!("1")).as_deref(), Some("1.0"));
         assert_eq!(float_text(&json!(0.25)).as_deref(), Some("0.25"));
+    }
+
+    #[test]
+    fn export_says_why_nothing_was_exportable() {
+        // An oracle-style trial: a result.json, but no agent trajectory to export.
+        let job = std::env::temp_dir().join(format!("hbench-traces-{}", uuid::Uuid::new_v4())).join("job");
+        let trial = job.join("hello__abc1234");
+        std::fs::create_dir_all(trial.join("agent")).unwrap(); // an agent dir with no trajectory.json: the oracle case
+        std::fs::write(
+            trial.join("result.json"),
+            json!({"task_name": "hello", "trial_name": "hello__abc1234", "started_at": "2026-01-01T00:00:01Z",
+                   "config": {"agent": {"name": "oracle"}, "job_id": "jid"},
+                   "agent_info": {"name": "oracle"},
+                   "verifier_result": {"rewards": {"reward": 1}}})
+            .to_string(),
+        )
+        .unwrap();
+        let out = export(&job, &opts()).unwrap();
+        assert!(out.rows.is_empty());
+        assert_eq!((out.trials, out.no_trajectory), (1, 1));
+        // The CLI-level message names that reason instead of pointing at --filter.
+        let err = run(&job, None, &opts()).unwrap_err().to_string();
+        assert!(err.contains("no agent/trajectory.json"), "{err}");
     }
 }
