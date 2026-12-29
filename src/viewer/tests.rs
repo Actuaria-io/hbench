@@ -407,3 +407,25 @@ fn sharing_is_off_where_runs_are() {
     assert_eq!((status, state["ready"].as_bool(), state["tunnel"].is_null()), (200, Some(true), true));
     assert_eq!(get(&app, "/api/jobs/nope/share").0, 404);
 }
+
+#[test]
+fn config_says_when_the_viewer_is_read_only() {
+    let app = fixture();
+    assert_eq!(get(&app, "/api/config").1["read_only"], json!(false));
+    let read_only = App::new(app.folder, Mode::Jobs, false);
+    assert_eq!(get(&read_only, "/api/config").1["read_only"], json!(true));
+}
+
+#[test]
+fn corrupt_job_files_are_422_not_500() {
+    let app = fixture();
+    let job = "2026-01-02__00-00-00";
+    // A trial with no trajectory file at all is fine: 200 null.
+    assert_eq!(get(&app, &format!("/api/jobs/{job}/trials/a__1/trajectory")).0, 200);
+    // Unparseable user data is a 4xx, not a server error.
+    write(&app.folder.join(job).join("a__1/agent/trajectory.json"), "{{{ not json at all");
+    let (status, body) = get(&app, &format!("/api/jobs/{job}/trials/a__1/trajectory"));
+    assert_eq!((status, body["detail"].as_str()), (422, Some("Failed to parse trajectory.json")));
+    write(&app.folder.join(job).join("analysis.json"), "not json either");
+    assert_eq!(get(&app, &format!("/api/jobs/{job}/analysis")).0, 422);
+}

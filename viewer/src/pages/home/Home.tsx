@@ -42,6 +42,7 @@ function sortValue(j: JobSummary, key: string): unknown {
 
 export default function Home() {
   const config = useAppConfig();
+  const readOnly = !!config?.read_only;
   useTitle("Jobs");
   const navigate = useNavigate();
   const toast = useToast();
@@ -57,7 +58,8 @@ export default function Home() {
   const anyFilter = !!url.get("q") || Object.values(filters).some((v) => v.length);
   const apiPath = `/api/jobs${qs({ q: url.get("q"), ...filters, page, page_size: 50 })}`;
   const [live, setLive] = useState(false);
-  const jobs = useApi<Page<JobSummary>>(config?.mode === "tasks" ? null : apiPath, { poll: live ? 5000 : undefined });
+  // Poll even when every listed job is finished: a run started from the CLI must show up without a reload.
+  const jobs = useApi<Page<JobSummary>>(config?.mode === "tasks" ? null : apiPath, { poll: 5000 });
   const options = useApi<JobFilters>(config?.mode === "tasks" ? null : "/api/jobs/filters");
   useEffect(() => setLive(!!jobs.data?.items.some(running)), [jobs.data]);
 
@@ -161,9 +163,11 @@ export default function Home() {
           )
         }
         actions={
-          <Link to="/run" className="btn btn--primary">
-            <Icon.Play size={13} /> New run
-          </Link>
+          readOnly ? null : (
+            <Link to="/run" className="btn btn--primary">
+              <Icon.Play size={13} /> New run
+            </Link>
+          )
         }
       />
 
@@ -191,9 +195,11 @@ export default function Home() {
               <button className="btn btn--sm" onClick={compare}>
                 Compare {selected.length}
               </button>
-              <button className="btn btn--sm btn--danger" onClick={() => setDeleting(selected)}>
-                <Icon.Trash size={13} /> Delete
-              </button>
+              {!readOnly && (
+                <button className="btn btn--sm btn--danger" onClick={() => setDeleting(selected)}>
+                  <Icon.Trash size={13} /> Delete
+                </button>
+              )}
             </>
           )}
           {picker}

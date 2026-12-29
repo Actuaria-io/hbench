@@ -83,6 +83,8 @@ export function Shell() {
   const tasksMode = config.data?.mode === "tasks";
   // A public link to one job: no other pages, nothing to run.
   const shared = config.data?.shared_job;
+  // Not bound to a loopback address: the server refuses runs, analyses and deletes; say so up front.
+  const readOnly = !!config.data?.read_only;
   // New run opens with its data already here.
   const runs = !!config.data && !tasksMode && !shared;
   useEffect(() => {
@@ -95,7 +97,7 @@ export function Shell() {
     : [
         { to: "/", label: "Jobs", end: true },
         { to: "/compare", label: "Compare" },
-        { to: "/run", label: "New run" },
+        ...(readOnly ? [] : [{ to: "/run", label: "New run" }]),
         { to: "/shared", label: "Shared" },
       ];
   const openPalette = useCallback(() => setPaletteOpen(true), []);
@@ -149,6 +151,11 @@ export function Shell() {
             </button>
             <div className="bar__right">
               {shared && <span className="bar__folder mono">shared · read-only</span>}
+              {!shared && readOnly && (
+                <span className="bar__folder mono" title="Not bound to a loopback address: starting runs, analyzing and deleting jobs is turned off.">
+                  read-only
+                </span>
+              )}
               {config.data && !shared && (
                 <span className="bar__folder mono" title={config.data.folder}>
                   {config.data.folder.split(/[\\/]/).slice(-2).join("/")}
@@ -172,6 +179,7 @@ export function Shell() {
 function Palette({ open, onClose, tasksMode, pageCmds, toggleMode }: { open: boolean; onClose: () => void; tasksMode: boolean; pageCmds: Record<string, Command[]>; toggleMode: () => void }) {
   const navigate = useNavigate();
   const shared = useAppConfig()?.shared_job;
+  const readOnly = !!useAppConfig()?.read_only;
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -203,7 +211,7 @@ function Palette({ open, onClose, tasksMode, pageCmds, toggleMode }: { open: boo
       : [
           { id: "p:jobs", label: "Jobs", group: "Pages", run: go("/") },
           { id: "p:compare", label: "Compare jobs", group: "Pages", run: go("/compare") },
-          { id: "p:run", label: "Start a new run", group: "Pages", run: go("/run") },
+          ...(readOnly ? [] : [{ id: "p:run", label: "Start a new run", group: "Pages", run: go("/run") }]),
           { id: "p:shared", label: "Shared links", group: "Pages", run: go("/shared") },
         ];
     base.push({ id: "a:theme", label: "Toggle light / dark", group: "Actions", run: toggleMode });
@@ -212,7 +220,7 @@ function Palette({ open, onClose, tasksMode, pageCmds, toggleMode }: { open: boo
       ? (tasks.data?.items ?? []).map((t) => ({ id: `t:${t.name}`, label: t.name, group: "Tasks", hint: (t.metadata?.category as string) ?? undefined, run: go(`/task-definitions/${encodeURIComponent(t.name)}`) }))
       : (jobs.data?.items ?? []).map((j) => ({ id: `j:${j.name}`, label: j.name, group: "Jobs", hint: [j.agents.join(", "), j.models.join(", ")].filter(Boolean).join(" · "), run: go(`/jobs/${encodeURIComponent(j.name)}`) }));
     return [...page, ...base, ...jumps];
-  }, [shared, tasksMode, pageCmds, jobs.data, tasks.data, navigate, toggleMode]);
+  }, [shared, readOnly, tasksMode, pageCmds, jobs.data, tasks.data, navigate, toggleMode]);
 
   const shown = useMemo(() => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);

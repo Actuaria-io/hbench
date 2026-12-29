@@ -25,6 +25,8 @@ export interface AppConfig {
   environments: string[];
   /** Set when this is a public link to one job: the app is read-only and shows only that job. */
   shared_job?: string;
+  /** True when the viewer is not bound to a loopback address: starting runs, analyzing and deleting jobs is off. */
+  read_only?: boolean;
 }
 
 /** `{metric_name: value}` maps; one per metric in an eval. */

@@ -33,7 +33,9 @@ export default function Job() {
   const res = useApi<JobResult>(p("jobs", job), { poll: poll ? 4000 : undefined });
   const live = !!res.data && !res.data.finished_at && !res.data.stopped_at;
   // A public link to this job: read-only, nothing else to go to.
-  const shared = !!useAppConfig()?.shared_job;
+  const appConfig = useAppConfig();
+  const shared = !!appConfig?.shared_job;
+  const readOnly = !!appConfig?.read_only;
   useEffect(() => setPoll(!res.data || live), [res.data, live]);
   const listPoll = live ? 4000 : undefined;
   const chart = useApi<TrialSummary[]>(p("jobs", job, "chart-trials"), { poll: listPoll });
@@ -60,13 +62,13 @@ export default function Job() {
       ...(shared
         ? []
         : [
-            { id: "job:analyze", label: "Analyze trials…", group: "This job", run: () => setAnalyze(true) },
+            ...(readOnly ? [] : [{ id: "job:analyze", label: "Analyze trials…", group: "This job", run: () => setAnalyze(true) }]),
             ...(live ? [] : [{ id: "job:share", label: "Share report…", group: "This job", run: () => navigate(shareHref(job)) }]),
-            ...(live ? [{ id: "job:stop", label: "Stop this run…", group: "This job", run: () => setStopAsk(true) }] : []),
+            ...(live && !readOnly ? [{ id: "job:stop", label: "Stop this run…", group: "This job", run: () => setStopAsk(true) }] : []),
           ]),
       ...(chart.data ?? []).map((t) => ({ id: `job-trial:${t.name}`, label: t.name, group: "Trials in this job", hint: fmt.score(t.reward), run: () => navigate(trialHref(job, t.name)) })),
     ],
-    [chart.data, job, live, shared],
+    [chart.data, job, live, shared, readOnly],
   );
   useCommands(commands);
 
@@ -108,7 +110,7 @@ export default function Job() {
         actions={
           !shared && (
             <>
-            {live &&
+            {live && !readOnly &&
               (stopping ? (
                 <button className="btn btn--danger" disabled={!canForce} onClick={() => setStopAsk(true)} title={canForce ? "Remove the run's containers now" : "Trials in progress are being cancelled"}>
                   {canForce ? <Icon.Stop size={14} /> : <span className="spinner" />} {canForce ? "Force stop" : "Stopping…"}
@@ -118,9 +120,11 @@ export default function Job() {
                   <Icon.Stop size={14} /> Stop
                 </button>
               ))}
-            <button className="btn" onClick={() => setAnalyze(true)}>
-              <Icon.Sparkle size={14} /> Analyze
-            </button>
+            {!readOnly && (
+              <button className="btn" onClick={() => setAnalyze(true)}>
+                <Icon.Sparkle size={14} /> Analyze
+              </button>
+            )}
             {r && !live && (
               <Link className="btn" to={shareHref(job)}>
                 <Icon.Share size={14} /> Share
@@ -129,9 +133,11 @@ export default function Job() {
             <Link className="btn" to={`/compare?job=${encodeURIComponent(job)}`}>
               <Icon.Columns size={14} /> Compare with…
             </Link>
-            <button className="btn btn--danger btn--icon" onClick={() => setDel(true)} aria-label="Delete job" title="Delete job">
-              <Icon.Trash size={14} />
-            </button>
+            {!readOnly && (
+              <button className="btn btn--danger btn--icon" onClick={() => setDel(true)} aria-label="Delete job" title="Delete job">
+                <Icon.Trash size={14} />
+              </button>
+            )}
             </>
           )
         }
@@ -145,7 +151,7 @@ export default function Job() {
         {tab === "tasks" && <TasksTab job={job} poll={listPoll} />}
         {tab === "trials" && <TrialsTab job={job} poll={listPoll} />}
         {tab === "charts" && <Charts job={job} trials={chart.data} error={chart.error} />}
-        {tab === "analysis" && <AnalysisTab job={job} tick={analysisTick} onAnalyze={shared ? undefined : () => setAnalyze(true)} />}
+        {tab === "analysis" && <AnalysisTab job={job} tick={analysisTick} onAnalyze={shared || readOnly ? undefined : () => setAnalyze(true)} />}
         {tab === "config" && <ConfigTab job={job} />}
       </div>
 
