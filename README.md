@@ -60,7 +60,7 @@ It powers [Actuaria](https://actuaria.io), and runs just as well on its own, fro
 You need Docker, on Linux, macOS or Windows.
 
 ```bash
-set -o pipefail && curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh -o hbench-install.sh && sh hbench-install.sh
 ```
 
 Then run a benchmark and open the results:

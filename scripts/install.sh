@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install hbench into HBENCH_INSTALL_DIR (default ~/.local/bin).
-#   set -o pipefail && curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh -o hbench-install.sh && sh hbench-install.sh
 # HBENCH_VERSION=vX.Y.Z (or a bare X.Y.Z) pins a release; the default is the latest release of Actuaria-io/hbench.
 # HBENCH_CHANNEL=beta installs the beta channel's release instead (the version in the `beta-channel` release's
 # latest.json: the newest beta, or a newer stable, whose release updated it; if a release's update of it failed, it

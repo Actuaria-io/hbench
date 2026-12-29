@@ -9,7 +9,7 @@ name: Release build
 # token. The ci job waits for ci.yml's run on the
 # tagged commit, so only a commit that passed CI on master is released. Only the publish job
 # can write: it writes SHA256SUMS and creates this repo's release, with the tagged
-# commit's scripts/install.sh beside the archives, so `set -o pipefail && curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh` installs the latest release.
+# commit's scripts/install.sh beside the archives, so `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh -o hbench-install.sh && sh hbench-install.sh` installs the latest release.
 #
 # Windows gets hbench.exe in a .zip (build-windows) and the app's installer (desktop-windows). Both
 # are not Authenticode-signed, so SmartScreen warns on first run. Like the desktop
