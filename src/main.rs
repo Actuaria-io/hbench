@@ -40,7 +40,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// hbench: run agent benchmarks on tasks in Docker.
@@ -1292,6 +1292,33 @@ fn run_init(a: InitArgs) -> Result<()> {
     }
 }
 
+/// When `path` holds job directories rather than being one, a hint naming some of them — `jobs summary`
+/// on a jobs dir otherwise fails with a bare "reading <dir>/result.json" that reads like a lost file.
+fn jobs_dir_hint(path: &Path) -> Option<String> {
+    let mut jobs: Vec<String> = std::fs::read_dir(path)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            (p.is_dir() && p.join("result.json").exists())
+                .then(|| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+        })
+        .collect();
+    jobs.sort();
+    if jobs.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = jobs.iter().take(5).map(String::as_str).collect();
+    let more = jobs.len() - shown.len();
+    Some(format!(
+        "{} is a directory of jobs, not a job; pass one job dir, e.g. {} (found: {}{})",
+        path.display(),
+        path.join(&jobs[0]).display(),
+        shown.join(", "),
+        if more > 0 { format!(" +{} more", more) } else { String::new() }
+    ))
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -1381,7 +1408,8 @@ async fn run() -> Result<ExitCode> {
         Cmd::Jobs { cmd: JobsCmd::Summary { path, job_path, json } } => {
             let path = path.or(job_path).context("pass a job dir")?;
             let p = path.join("result.json");
-            let s = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+            let s =
+                std::fs::read_to_string(&p).with_context(|| jobs_dir_hint(&path).unwrap_or_else(|| format!("reading {}", p.display())))?;
             if json {
                 let v: Value = serde_json::from_str(&s).with_context(|| format!("parsing {}", p.display()))?;
                 println!("{}", serde_json::to_string_pretty(&v)?);

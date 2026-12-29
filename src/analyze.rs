@@ -542,6 +542,9 @@ pub struct CommonArgs {
     /// Env var KEY=VALUE for the agent (repeatable).
     #[arg(long = "ae", alias = "agent-env", value_parser = crate::parse_kv)]
     agent_env: Vec<(String, String)>,
+    /// Don't check that agent credentials are set before starting.
+    #[arg(long)]
+    skip_preflight: bool,
     /// Environment type to run in.
     #[arg(short = 'e', long = "env", default_value = "docker")]
     env: String,
@@ -645,6 +648,11 @@ fn wrapper_job_config(wrappers: &[PathBuf], o: &CommonArgs, model: &str) -> Resu
 async fn run_wrapper_job(wrappers: &[PathBuf], o: &CommonArgs, model: &str) -> Result<(Vec<TrialResult>, PathBuf)> {
     let cfg = wrapper_job_config(wrappers, o, model)?;
     crate::preflight_agents(&cfg)?;
+    // The same credential check `run` does, so a missing key fails here in a second instead of after the
+    // image build and agent install (~3 min) with the agent's raw "not logged in" output.
+    if !o.skip_preflight {
+        crate::preflight_auth(&cfg)?;
+    }
     let job_dir = cfg.job_dir();
     if job_dir.join("config.json").exists() {
         bail!("job {} already exists", job_dir.display());
