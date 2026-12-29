@@ -151,7 +151,8 @@ enum Cmd {
         /// Target shell.
         shell: clap_complete::Shell,
     },
-    /// Install the latest release (runs `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | sh`).
+    /// Install the latest release of the channel (fetches the install script, then runs it; never downgrades a
+    /// newer build, e.g. a beta, to an older release).
     Update,
 }
 
