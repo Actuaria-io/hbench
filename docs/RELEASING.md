@@ -84,7 +84,7 @@ Unfinished work stays behind a flag so that master can always ship.
   `.deb` keeps `0.5.0-beta.1`, which dpkg sorts above `0.5.0`. The in-app updater compares semver and installs with
   `dpkg -i`, which allows it, but `apt install ./….deb` of 0.5.0 over the beta counts as a downgrade and needs
   `--allow-downgrades`. CI checks both versions.
-- **CLI:** `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh | HBENCH_CHANNEL=beta sh`
+- **CLI:** `curl -fsSL https://github.com/Actuaria-io/hbench/releases/latest/download/install.sh -o hbench-install.sh && HBENCH_CHANNEL=beta sh hbench-install.sh`
   installs the beta feed's version (which can be behind stable, see above); any other `HBENCH_CHANNEL` than
   `stable` or `beta` is refused. `HBENCH_VERSION` still pins an exact release.
 

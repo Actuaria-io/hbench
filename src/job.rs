@@ -288,7 +288,19 @@ pub async fn run_job(
 ) -> Result<JobResult> {
     crate::oci::pin_datasets(&mut cfg.datasets, crate::oci::lockfile::LockMode::Read).await?;
     let job_dir = cfg.job_dir();
-    std::fs::create_dir_all(&job_dir)?;
+    // A job name longer than a filesystem's per-component limit fails below with a bare os error; say
+    // what to shorten instead.
+    if let Some(name) = job_dir.file_name() {
+        let name = name.to_string_lossy();
+        if name.len() > 255 {
+            bail!(
+                "job name is {} bytes; most filesystems allow at most 255 bytes per path component, so {} cannot be created — use a shorter --job-name",
+                name.len(),
+                job_dir.display()
+            );
+        }
+    }
+    std::fs::create_dir_all(&job_dir).with_context(|| format!("creating job dir {}", job_dir.display()))?;
     let run_lock = take_run_lock(&job_dir);
     let (job_id, prior_retries) = carried_over(&job_dir);
     std::fs::write(job_dir.join("config.json"), serde_json::to_string_pretty(&cfg.config_json())?)?;
