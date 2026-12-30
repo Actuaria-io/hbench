@@ -739,4 +739,50 @@ mod tests {
         assert!(open_unless_open(&lock, || c.lock().unwrap().is_some(), || *c.lock().unwrap() = Some("~/Actuaria")));
         assert_eq!(*c.lock().unwrap(), Some("~/Actuaria"));
     }
+
+    /// The page gets no IPC (see the top of this file): the one capability grants nothing to no window, no other
+    /// capability exists, and the app defines no commands. A change here is a change to the app's security model.
+    #[test]
+    fn the_page_gets_no_ipc() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+        // Tauri loads every file under capabilities/, subfolders included (a stray .DS_Store aside).
+        let caps: Vec<_> = std::fs::read_dir(root.join("capabilities"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| !n.to_string_lossy().starts_with('.'))
+            .collect();
+        assert_eq!(caps, ["default.json"], "capabilities/ holds default.json only");
+        let default: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("capabilities/default.json")).unwrap()).unwrap();
+        assert_eq!(default["permissions"], serde_json::json!([]), "capabilities/default.json grants no permission");
+        assert_eq!(default["windows"], serde_json::json!([]), "capabilities/default.json applies to no window");
+        for name in ["tauri.conf.json", "tauri.macos.conf.json"] {
+            let conf: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(name)).unwrap()).unwrap();
+            let inline = &conf["app"]["security"]["capabilities"];
+            assert!(inline.is_null() || *inline == serde_json::json!([]), "{name} declares no capability inline");
+        }
+
+        // Split so this file doesn't find itself.
+        let banned = [concat!("tauri::", "command"), concat!("invoke_", "handler"), concat!("generate_", "handler!")];
+        let mut files = vec![root.join("build.rs")];
+        let mut dirs = vec![root.join("src")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() > 2, "found the crate's sources");
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for b in banned {
+                assert!(!text.contains(b), "{} uses {b}: the page gets no IPC", file.strip_prefix(root).unwrap().display());
+            }
+        }
+    }
 }
