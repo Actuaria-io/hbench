@@ -281,6 +281,26 @@ fn format_size(n: u64) -> String {
     }
 }
 
+pub(super) fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// `Content-Disposition` for a download called `name`. A header value takes only printable ASCII, and one with anything
+/// else is left out of the response, so such a name goes percent-encoded (RFC 6266).
+pub(super) fn attachment(name: &str) -> String {
+    let plain = |c: char| matches!(c, ' '..='~') && !matches!(c, '"' | '\\');
+    if name.chars().all(plain) {
+        return format!("attachment; filename=\"{name}\"");
+    }
+    let ascii: String = name.chars().map(|c| if plain(c) { c } else { '_' }).collect();
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", url_encode(name))
+}
+
 /// A file as a media response or as plain text, with size caps and errors.
 pub(super) fn serve_file(full: &Path) -> Res {
     if !full.exists() {
@@ -298,12 +318,7 @@ pub(super) fn serve_file(full: &Path) -> Res {
     }
     if let Some(m) = media {
         let body = std::fs::read(full).map_err(|e| err(500, e.to_string()))?;
-        return Ok(Resp {
-            status: 200,
-            ctype: m.into(),
-            body,
-            headers: vec![("Content-Disposition", format!("attachment; filename=\"{}\"", name_of(full)))],
-        });
+        return Ok(Resp { status: 200, ctype: m.into(), body, headers: vec![("Content-Disposition", attachment(&name_of(full)))] });
     }
     match read_text(full) {
         Ok(Some(t)) => ok_text(t),
