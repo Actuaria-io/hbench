@@ -1080,7 +1080,13 @@ fn preflight_auth(cfg: &JobConfig) -> Result<()> {
         let env = crate::task::resolve_env_vars(&a.env).unwrap_or_default();
         let set = |n: &&str| env.get(*n).or(std::env::var(n).ok().as_ref()).is_some_and(|v| !v.is_empty());
         if !names.iter().any(set) {
-            bail!("agent {} needs credentials: set {} (or one of {}), or pass --skip-preflight", a.name(), names[0], names[1..].join(", "));
+            let hint = wizard::credential_hint(a.name()).map(|h| format!("\n{h}")).unwrap_or_default();
+            bail!(
+                "agent {} needs credentials: set {} (or one of {}), or pass --skip-preflight{hint}",
+                a.name(),
+                names[0],
+                names[1..].join(", ")
+            );
         }
     }
     Ok(())

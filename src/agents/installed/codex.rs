@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 pub const SPEC: Spec = Spec { default_provider: Some("openai"), api_key_envs: &[], base_url_envs: &[], passthrough: false };
 const AUTH_JSON_PATH: Switch = Switch::new("CODEX_AUTH_JSON_PATH", On::Set);
-const FORCE_AUTH_JSON: Switch = Switch::new("CODEX_FORCE_AUTH_JSON", On::Bool);
+pub(crate) const FORCE_AUTH_JSON: Switch = Switch::new("CODEX_FORCE_AUTH_JSON", On::Bool);
 const BASE_URL_KEY: &str = "openai_base_url";
 /// An auth.json (ChatGPT login) or a `model_provider` in `config` may route away from the OpenAI API.
 pub const ROUTING: Routing = Routing {
@@ -182,7 +182,7 @@ impl Codex {
             return Ok(Some(p.into()));
         }
         if parse_bool_env(self.args.get_env(FORCE_AUTH_JSON.env), FORCE_AUTH_JSON.env)? {
-            let d = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".codex/auth.json");
+            let d = login_file();
             if !d.is_file() {
                 bail!("{} is set but {} does not exist", FORCE_AUTH_JSON.env, d.display());
             }
@@ -200,6 +200,11 @@ impl Codex {
         exec_root_checked(cx, &format!("mkdir -p {q} && chown -R {}:{} {q} && chmod 700 {q}", &c[1], &c[2]), &BTreeMap::new()).await?;
         Ok(())
     }
+}
+
+/// Where `codex login` keeps its login on this computer.
+pub(crate) fn login_file() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".codex/auth.json")
 }
 
 /// `config`: a TOML file path, or an inline JSON object that must round-trip through TOML.

@@ -1,6 +1,7 @@
 //! `hbench run` with no tasks given: pick the tasks, agent and model on the terminal (arrow keys), then print the
 //! equivalent command so the next run can skip the questions.
 
+use crate::agents::installed::codex;
 use crate::agents::model_server::ServerSetup;
 use crate::config::{DatasetConfig, TaskRef};
 use crate::task::Task;
@@ -90,6 +91,167 @@ struct EnvAnswer {
 
 /// Host env holding a self-hosted server's API key, if it has one.
 const SELF_HOSTED_KEY_ENV: &str = "SELF_HOSTED_API_KEY";
+
+/// A Claude Pro/Max token, which claude-code takes instead of an API key.
+const CLAUDE_TOKEN_ENV: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+
+/// Where to create each provider's API key. The web form has the same list (viewer/src/pages/run/credentials.ts).
+const KEY_PAGES: &[(&str, &str)] = &[
+    ("ANTHROPIC_API_KEY", "https://console.anthropic.com/settings/keys"),
+    ("OPENAI_API_KEY", "https://platform.openai.com/api-keys"),
+    ("GEMINI_API_KEY", "https://aistudio.google.com/apikey"),
+    ("GOOGLE_API_KEY", "https://aistudio.google.com/apikey"),
+    ("DEEPSEEK_API_KEY", "https://platform.deepseek.com/api_keys"),
+    ("MOONSHOT_API_KEY", "https://platform.moonshot.ai/console/api-keys"),
+    ("XAI_API_KEY", "https://console.x.ai"),
+    ("MISTRAL_API_KEY", "https://console.mistral.ai/api-keys"),
+    ("OPENROUTER_API_KEY", "https://openrouter.ai/settings/keys"),
+];
+
+fn key_page(name: &str) -> Option<&'static str> {
+    KEY_PAGES.iter().find(|(n, _)| *n == name).map(|(_, url)| *url)
+}
+
+/// How to get `agent` a credential, for a run that has none.
+pub(crate) fn credential_hint(agent: &str) -> Option<String> {
+    let names = agents::installed::credential_envs(agent)?;
+    let page = key_page(names.first()?).map(|url| format!("Create a key at {url}"));
+    let plan = match agent {
+        "claude-code" => Some(format!("With a Claude Pro or Max plan: run `claude setup-token` and set {CLAUDE_TOKEN_ENV}")),
+        "codex" if codex::login_file().is_file() => {
+            Some(format!("To use the Codex login on this computer: set {}=1", codex::FORCE_AUTH_JSON.env))
+        }
+        "codex" => Some(format!("With a ChatGPT plan: run `codex login`, then set {}=1", codex::FORCE_AUTH_JSON.env)),
+        _ => None,
+    };
+    let lines: Vec<String> = page.into_iter().chain(plan).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The env vars any one of which lets `agent` reach `model`; empty when it needs none that hbench knows of.
+fn key_names(agent: &str, model: Option<&str>) -> Vec<&'static str> {
+    if let Some(names) = agents::installed::credential_envs(agent) {
+        return names;
+    }
+    match model.and_then(|m| m.split_once('/')) {
+        // A local Ollama wants no key.
+        Some((p, _)) if p != "ollama" => agents::model_connection::provider(p).map(|a| a.api_key_envs.to_vec()).unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
+/// The first of `names` that has a value, in the environment or in the `--ae` flags.
+fn key_set<'n>(a: &RunArgs, names: &[&'n str]) -> Option<&'n str> {
+    names
+        .iter()
+        .copied()
+        .find(|n| std::env::var(n).is_ok_and(|v| !v.is_empty()) || a.agent_env.iter().any(|(k, v)| k == n && !v.is_empty()))
+}
+
+/// Ways on from an agent that has no credentials.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyChoice {
+    CodexLogin,
+    ApiKey,
+    ClaudePlan,
+    SelfHosted,
+    OtherAgent,
+    Oracle,
+    /// Only for an agent whose credentials hbench can't list.
+    Without,
+}
+
+fn key_choices(agent: &str, asked_agent: bool, asked_model: bool) -> Vec<KeyChoice> {
+    use KeyChoice::*;
+    let known = agents::installed::credential_envs(agent).is_some();
+    [
+        (CodexLogin, agent == "codex"),
+        (ApiKey, true),
+        (ClaudePlan, agent == "claude-code"),
+        (SelfHosted, asked_model && agents::model_server::server_setup(agent).is_some()),
+        (OtherAgent, asked_agent),
+        (Oracle, asked_agent),
+        (Without, !known),
+    ]
+    .into_iter()
+    .filter_map(|(c, offered)| offered.then_some(c))
+    .collect()
+}
+
+enum KeyAnswer {
+    /// Agent env to add; None runs without.
+    Env(Option<EnvAnswer>),
+    SelfHosted(ServerSetup),
+    OtherAgent,
+    Oracle,
+}
+
+/// `agent` has none of `names`: ask how to go on.
+fn ask_key(t: &ColorfulTheme, agent: &str, names: &[&'static str], asked_agent: bool, asked_model: bool) -> Result<KeyAnswer> {
+    let choices = key_choices(agent, asked_agent, asked_model);
+    let key = names[0];
+    eprintln!("\n  {}", style(format!("{agent} needs an account or API key, and none is set here")).yellow());
+    loop {
+        let login = codex::login_file();
+        let row = |name: &str, about: &str| format!("{name:<27}{}", style(about).dim());
+        let labels: Vec<String> = choices
+            .iter()
+            .map(|c| match c {
+                KeyChoice::CodexLogin if login.is_file() => row("Use my Codex login", "found in ~/.codex/auth.json"),
+                KeyChoice::CodexLogin => row("Use my ChatGPT plan", "run `codex login` in another terminal, then pick this"),
+                KeyChoice::ApiKey => row("Paste an API key", key_page(key).unwrap_or(key)),
+                KeyChoice::ClaudePlan => row("Use my Claude plan", "Pro or Max, with a token from `claude setup-token`"),
+                KeyChoice::SelfHosted => row("Use my own model server", "llama.cpp, vLLM, LM Studio, MLX…"),
+                KeyChoice::OtherAgent => row("Pick another agent", ""),
+                KeyChoice::Oracle => row("Try hbench without a model", "runs each task's reference solution; no key"),
+                KeyChoice::Without => row("Go on without a key", "the agent gets its credentials another way"),
+            })
+            .collect();
+        let choice = choices[Select::with_theme(t).with_prompt("How to connect").items(&labels).default(0).interact()?];
+        let secret = |name: &str, prompt: &str| -> Result<KeyAnswer> {
+            let value = Password::with_theme(t)
+                .with_prompt(prompt)
+                .validate_with(|s: &String| if s.trim().is_empty() { Err("paste it, or press Ctrl-C to stop") } else { Ok(()) })
+                .interact()?;
+            eprintln!("  {}", style(format!("used for this run only; to keep it: export {name}=...")).dim());
+            // Not shown in the printed command, which finds the exported variable by itself.
+            Ok(KeyAnswer::Env(Some(EnvAnswer { name: name.into(), value: value.trim().into(), shown: String::new() })))
+        };
+        return match choice {
+            KeyChoice::CodexLogin if !login.is_file() => {
+                eprintln!("  {}", style(format!("no login in {} yet: run `codex login` first", login.display())).yellow());
+                continue;
+            }
+            KeyChoice::CodexLogin => {
+                eprintln!("  {}", style("the login is copied into each trial's container").dim());
+                Ok(KeyAnswer::Env(Some(EnvAnswer { name: codex::FORCE_AUTH_JSON.env.into(), value: "1".into(), shown: "1".into() })))
+            }
+            KeyChoice::ApiKey => secret(key, key),
+            KeyChoice::ClaudePlan => {
+                eprintln!("  {}", style("run `claude setup-token` in another terminal, sign in, and paste the token it prints").dim());
+                secret(CLAUDE_TOKEN_ENV, "Token")
+            }
+            KeyChoice::SelfHosted => match agents::model_server::server_setup(agent) {
+                Some(setup) => Ok(KeyAnswer::SelfHosted(setup)),
+                None => continue,
+            },
+            KeyChoice::OtherAgent => Ok(KeyAnswer::OtherAgent),
+            KeyChoice::Oracle => Ok(KeyAnswer::Oracle),
+            KeyChoice::Without => Ok(KeyAnswer::Env(None)),
+        };
+    }
+}
+
+/// What `agent` would run with on this computer, for the agent list: a key that is set, or a Codex login.
+fn agent_status(a: &RunArgs, agent: &str) -> Option<String> {
+    if agent == "oracle" {
+        return Some("no key needed".into());
+    }
+    if let Some(n) = key_set(a, &agents::installed::credential_envs(agent)?) {
+        return Some(format!("{n} set"));
+    }
+    (agent == "codex" && codex::login_file().is_file()).then(|| "Codex login found".into())
+}
 
 /// Ask for the task source, tasks, agent and model, and fill them into `a`.
 pub async fn fill(a: &mut RunArgs) -> Result<()> {
@@ -262,28 +424,41 @@ async fn ask(a: &mut RunArgs) -> Result<()> {
     };
     let tasks = if a.n_tasks.is_some() || !a.include.is_empty() { None } else { Some(pick_tasks(&t, tasks)?) };
 
-    let (agent, suggested, asked_agent) = match &a.agent {
-        Some(n) => (n.clone(), TOP_AGENTS.iter().find(|(name, _, _)| name == n).and_then(|(_, _, m)| *m), false),
-        None => {
-            let (n, m) = pick_agent(&t)?;
-            (n, m, true)
+    let (asked_agent, asked_model) = (a.agent.is_none(), a.models.is_empty());
+    let (agent, model, local, key) = loop {
+        let (agent, suggested) = match &a.agent {
+            Some(n) => (n.clone(), TOP_AGENTS.iter().find(|(name, _, _)| name == n).and_then(|(_, _, m)| *m)),
+            None => pick_agent(&t, a)?,
+        };
+        let (model, local) = if matches!(agent.as_str(), "oracle" | "nop") || !asked_model {
+            (None, None)
+        } else {
+            let (m, local) = pick_model(&t, &agent, suggested).await?;
+            (Some(m), local)
+        };
+        let names = key_names(&agent, model.as_deref().or(a.models.first().map(String::as_str)));
+        if local.is_some() || names.is_empty() || key_set(a, &names).is_some() {
+            break (agent, model, local, None);
+        }
+        match ask_key(&t, &agent, &names, asked_agent, asked_model)? {
+            KeyAnswer::Env(key) => break (agent, model, local, key),
+            KeyAnswer::SelfHosted(setup) => {
+                let (m, local) = pick_self_hosted(&t, setup).await?;
+                break (agent, Some(m), Some(local), None);
+            }
+            KeyAnswer::Oracle => break ("oracle".into(), None, None, None),
+            KeyAnswer::OtherAgent => {}
         }
     };
-    let (model, local) = if matches!(agent.as_str(), "oracle" | "nop") || !a.models.is_empty() {
-        (None, None)
-    } else {
-        let (m, local) = pick_model(&t, &agent, suggested).await?;
-        (Some(m), local)
-    };
-    if local.is_none()
-        && let Some(names) = agents::installed::credential_envs(&agent)
-        && !names.iter().any(|n| std::env::var(n).is_ok_and(|v| !v.is_empty()) || a.agent_env.iter().any(|(k, _)| k == n))
-    {
-        bail!("{agent} needs credentials: `export {}=...` (or one of {}), then run again", names[0], names[1..].join(", "));
-    }
 
     let typed = std::iter::once("hbench".to_string()).chain(std::env::args().skip(1).map(|w| shell_quote(&w))).collect();
-    let cmd = apply(a, Answers { source, tasks, agent: asked_agent.then_some(agent), model, local }, typed);
+    let mut cmd = apply(a, Answers { source, tasks, agent: asked_agent.then_some(agent), model, local }, typed);
+    if let Some(k) = key {
+        if !k.shown.is_empty() {
+            cmd.extend(["--ae".into(), format!("{}={}", k.name, k.shown)]);
+        }
+        a.agent_env.push((k.name, k.value));
+    }
     eprintln!("\n  {}\n  {}\n", style("Same run without the questions:").dim(), style(cmd.join(" ")).cyan());
     if !Confirm::with_theme(&t).with_prompt("Start").default(true).interact()? {
         bail!("aborted");
@@ -339,8 +514,14 @@ async fn pick_source(t: &ColorfulTheme) -> Result<(Source, Vec<String>)> {
 }
 
 /// One of the top agents, or any other; with the model it suggests.
-fn pick_agent(t: &ColorfulTheme) -> Result<(String, Option<&'static str>)> {
-    let mut labels: Vec<String> = TOP_AGENTS.iter().map(|(n, d, _)| format!("{n:<17}{}", style(d).dim())).collect();
+fn pick_agent(t: &ColorfulTheme, a: &RunArgs) -> Result<(String, Option<&'static str>)> {
+    let mut labels: Vec<String> = TOP_AGENTS
+        .iter()
+        .map(|(n, d, _)| {
+            let status = agent_status(a, n).map(|s| format!("  {}", style(s).green())).unwrap_or_default();
+            format!("{n:<17}{}{status}", style(d).dim())
+        })
+        .collect();
     labels.push(format!("{:<17}{}", "more…", style("every other agent").dim()));
     let i = Select::with_theme(t).with_prompt("Agent").items(&labels).default(0).interact()?;
     Ok(match TOP_AGENTS.get(i) {
@@ -636,6 +817,39 @@ mod tests {
         for (p, _) in PROVIDERS {
             assert!(agents::model_connection::provider(p).is_some(), "{p} has no model_connection entry");
         }
+    }
+
+    #[test]
+    fn a_missing_key_offers_what_the_agent_can_use() {
+        use KeyChoice::*;
+        assert_eq!(key_choices("codex", true, true), [CodexLogin, ApiKey, SelfHosted, OtherAgent, Oracle]);
+        assert_eq!(key_choices("claude-code", true, true), [ApiKey, ClaudePlan, SelfHosted, OtherAgent, Oracle]);
+        // What the command line chose is not asked again.
+        assert_eq!(key_choices("claude-code", false, false), [ApiKey, ClaudePlan]);
+        assert_eq!(key_choices("gemini-cli", false, true), [ApiKey]);
+        assert_eq!(key_choices("opencode", false, false), [ApiKey, Without]);
+
+        assert_eq!(key_names("codex", None)[0], "OPENAI_API_KEY");
+        assert_eq!(key_names("opencode", Some("deepseek/deepseek-v4-pro")), ["DEEPSEEK_API_KEY"]);
+        for (agent, model) in [("oracle", None), ("opencode", Some("ollama/qwen3")), ("opencode", Some("no-such-provider/x"))] {
+            assert!(key_names(agent, model).is_empty(), "{agent} {model:?}");
+        }
+
+        let mut a = run_args();
+        assert_eq!(key_set(&a, &["HBENCH_T_UNSET_KEY"]), None);
+        a.agent_env.push(("HBENCH_T_UNSET_KEY".into(), "k".into()));
+        assert_eq!(key_set(&a, &["OTHER_T_KEY", "HBENCH_T_UNSET_KEY"]), Some("HBENCH_T_UNSET_KEY"));
+    }
+
+    #[test]
+    fn key_pages_match_the_web_form() {
+        let web = include_str!("../viewer/src/pages/run/credentials.ts");
+        for (name, url) in KEY_PAGES {
+            assert!(web.lines().any(|l| l.trim().starts_with(&format!("{name}:")) && l.contains(&format!("\"{url}\""))), "{name}: {url}");
+        }
+        assert!(credential_hint("claude-code").unwrap().contains("claude setup-token"));
+        assert!(credential_hint("codex").unwrap().contains("CODEX_FORCE_AUTH_JSON=1"));
+        assert_eq!(credential_hint("opencode"), None);
     }
 
     #[test]

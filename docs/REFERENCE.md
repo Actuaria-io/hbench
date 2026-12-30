@@ -92,6 +92,9 @@ The most used ones:
 ### Environment variables
 
 Credentials are read from the host environment or `--ae KEY=VALUE` (`agent.env` in a job config).
+When the chosen agent has none, `hbench run` in a terminal offers what that agent can use: an API key to paste, the Codex login on this
+computer, a Claude plan token, your own model server, another agent, or `oracle`. A pasted key is used for that run only.
+Job files never hold a key: an exported one is saved as `${KEY}`, any other is masked, and `hbench jobs resume` then needs it exported.
 
 | Agent | Credentials (any one) | Optional |
 |---|---|---|

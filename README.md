@@ -70,7 +70,10 @@ hbench run     # pick a dataset, tasks, agent and model
 hbench view    # see the results in your browser
 ```
 
-To run Claude Code, give it either an Anthropic API key or a token from your Claude subscription (Pro or Max),
+`hbench run` asks for a key when the agent you pick has none, and can use your Claude or ChatGPT plan instead. The
+`oracle` agent runs each task's reference solution and needs no key.
+
+To set up Claude Code beforehand, export an Anthropic API key or a token from your Claude subscription (Pro or Max),
 then pick `claude-code`:
 
 ```bash
@@ -84,6 +87,8 @@ hbench run
 ```
 
 If both are set, the API key is used. Set `CLAUDE_FORCE_OAUTH=1` to use the subscription token instead.
+
+To run Codex with your ChatGPT plan, sign in with `codex login` and `export CODEX_FORCE_AUTH_JSON=1`.
 
 Other agents need their own key (see [Agents](#agents)). Every run is saved in `jobs/`, and `hbench update`
 installs the newest release.
