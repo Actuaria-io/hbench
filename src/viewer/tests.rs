@@ -473,3 +473,15 @@ fn one_reward_for_the_home_page_the_tasks_and_the_report() {
     assert_eq!(get(&app, "/api/jobs").1["items"][0]["mean_reward"], Value::Null);
     assert!(!app.report_html("j").ok().unwrap().contains("mean reward"));
 }
+
+#[test]
+fn a_download_keeps_its_header_whatever_the_file_is_called() {
+    assert_eq!(attachment("a b.png"), "attachment; filename=\"a b.png\"");
+    assert_eq!(attachment("é.svg"), "attachment; filename=\"_.svg\"; filename*=UTF-8''%C3%A9.svg");
+    assert_eq!(attachment("a\"b.png"), "attachment; filename=\"a_b.png\"; filename*=UTF-8''a%22b.png");
+    let split = attachment("x\r\nSet-Cookie: a=b.svg");
+    assert_eq!(split, "attachment; filename=\"x__Set-Cookie: a=b.svg\"; filename*=UTF-8''x%0D%0ASet-Cookie%3A%20a%3Db.svg");
+    for name in ["é.svg", "x\r\ny.svg", "\u{7f}\t\0.svg"] {
+        assert!(tiny_http::Header::from_bytes(&b"Content-Disposition"[..], attachment(name)).is_ok(), "{name:?}");
+    }
+}

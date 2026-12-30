@@ -285,15 +285,6 @@ fn shared_view(app: &App, job: &str, req: &Req) -> Resp {
     }
 }
 
-fn url_encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// Local paths in a shared response: the jobs folder becomes `.`, the home folder `~`; known secrets are scrubbed.
 fn scrub_local(body: Vec<u8>, folder: &str, home: Option<&str>) -> Vec<u8> {
     let Ok(text) = String::from_utf8(body) else { return vec![] };
