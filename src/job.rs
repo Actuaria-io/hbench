@@ -171,6 +171,8 @@ fn resume_key(c: &TrialConfig) -> Value {
     if c.task.is_local() {
         c.task.path = c.task.path.as_deref().and_then(Path::file_name).map(PathBuf::from);
     }
+    // As `load_config` does to the plan, so a finished trial with a masked key still matches.
+    crate::config::unmask_env(&mut c.agent.env);
     let mut v = serde_json::to_value(&c).unwrap();
     if let Some(o) = v.as_object_mut() {
         o.remove("trial_name");
@@ -549,6 +551,9 @@ pub fn load_config(job_dir: &Path) -> Result<JobConfig> {
     // Trust the directory we were pointed at (the job may have been moved).
     cfg.job_name = job_dir.file_name().context("a job dir can't be /")?.to_string_lossy().into_owned();
     cfg.jobs_dir = job_dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    for a in &mut cfg.agents {
+        crate::config::unmask_env(&mut a.env);
+    }
     Ok(cfg)
 }
 
@@ -965,6 +970,11 @@ Job  runtime 1h 2m 5s
         moved.trials_dir = "/elsewhere/j".into();
         moved.task.path = Some("/moved/t/a".into());
         assert_eq!(resume_key(&moved), resume_key(&plan[0]));
+        // A key masked in the finished trial's config still matches the plan, which takes it from the host.
+        let (mut done, mut planned) = (plan[0].clone(), plan[0].clone());
+        done.agent.env.insert("HBENCH_T_API_KEY".into(), "sk-a****xyz".into());
+        planned.agent.env.insert("HBENCH_T_API_KEY".into(), "${HBENCH_T_API_KEY}".into());
+        assert_eq!(resume_key(&done), resume_key(&planned));
     }
 
     #[test]

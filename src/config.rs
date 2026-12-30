@@ -123,7 +123,8 @@ fn templatize<S: serde::Serializer>(env: &BTreeMap<String, String>, s: S) -> Res
         .map(|(k, v)| {
             let v = if is_endpoint_key(k) {
                 endpoint_placeholder(k, v)
-            } else if is_template(v) || !is_sensitive_key(k) {
+            } else if is_template(v) || !is_sensitive_key(k) || v == "1" {
+                // "1" turns on a switch (CODEX_FORCE_AUTH_JSON, CLAUDE_FORCE_OAUTH).
                 v.clone()
             } else if std::env::var(k).ok().as_deref() == Some(v.as_str()) {
                 format!("${{{k}}}")
@@ -137,6 +138,18 @@ fn templatize<S: serde::Serializer>(env: &BTreeMap<String, String>, s: S) -> Res
         })
         .collect();
     out.serialize(s)
+}
+
+/// Turns each secret that [`templatize`] masked back into a `${KEY}` template, so a resumed job takes it from the
+/// host env instead of sending the mask.
+pub fn unmask_env(env: &mut BTreeMap<String, String>) {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"^(.{4}\*{4}.{3}|\*{4})$").unwrap());
+    for (k, v) in env.iter_mut() {
+        if is_sensitive_key(k) && re.is_match(v) {
+            *v = format!("${{{k}}}");
+        }
+    }
 }
 
 /// Agent kwargs as written: endpoint strings (`base_url`, `api_base`, ...) become `[set]`.
@@ -1035,6 +1048,8 @@ mod tests {
             env: [
                 ("HBENCH_T_API_KEY".into(), "sk-live-1234567890".into()),
                 ("OTHER_TOKEN".into(), "abcdefghijkl".into()),
+                ("SHORT_TOKEN".into(), "abc".into()),
+                ("CODEX_FORCE_AUTH_JSON".into(), "1".into()),
                 ("MAX_TOKENS".into(), "100".into()),
                 ("REGION".into(), "us".into()),
             ]
@@ -1042,6 +1057,11 @@ mod tests {
             ..Default::default()
         };
         let v = serde_json::to_value(&a).unwrap();
+        assert_eq!((&v["env"]["SHORT_TOKEN"], &v["env"]["CODEX_FORCE_AUTH_JSON"]), (&"****".into(), &"1".into()));
+        let mut read: AgentConfig = serde_json::from_value(v.clone()).unwrap();
+        unmask_env(&mut read.env);
+        assert_eq!((read.env["OTHER_TOKEN"].as_str(), read.env["SHORT_TOKEN"].as_str()), ("${OTHER_TOKEN}", "${SHORT_TOKEN}"));
+        assert_eq!((read.env["CODEX_FORCE_AUTH_JSON"].as_str(), read.env["REGION"].as_str()), ("1", "us"));
         assert_eq!(v["env"]["HBENCH_T_API_KEY"], "${HBENCH_T_API_KEY}");
         assert_eq!(v["env"]["OTHER_TOKEN"], "abcd****jkl");
         assert_eq!(v["env"]["MAX_TOKENS"], "100");
